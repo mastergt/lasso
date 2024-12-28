@@ -2,10 +2,12 @@
 
 <h3>Установка и сборка</h3>
 <b>Требуется установленная версия nodejs >= 20.</b>
+
 ```
 npm install
 npm run build
 ```
+
 Далее, скопировать файл .env.example в .env (в той же директории).
 Открыть .env файл и вписать свои значения.
 
@@ -17,6 +19,7 @@ npm run build
 ```
 node dist/main.js
 ```
+
 либо через PM2 manager (https://pm2.keymetrics.io/):
 
 pm2 start dist/main.js --name=lasso
