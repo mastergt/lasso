@@ -7,7 +7,9 @@ import { kill } from 'process';
 import { Profile } from '../profiles/profiles.interface';
 export class FfmpegEngineService {
     private prefix = '[FfmpegEngineService]'
-    public stats: Ffmpeg = {} as Ffmpeg
+    public stats: Ffmpeg = {
+        restartCount: 0
+    } as Ffmpeg
     private stream: any;
     private isHeartbeat: boolean = false;
     private c: any;
