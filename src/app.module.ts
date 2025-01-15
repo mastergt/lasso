@@ -7,6 +7,7 @@ import { WebModule } from './web/web.module';
 import { AuthModule } from './auth/auth.module';
 import { ProfilesModule } from './profiles/profiles.module';
 import { OptionsModule } from './options/options.module';
+import { StatsModule } from './stats/stats.module';
 
 @Module({
     imports: [
@@ -17,7 +18,8 @@ import { OptionsModule } from './options/options.module';
         WebModule,
         AuthModule,
         ProfilesModule,
-        OptionsModule
+        OptionsModule,
+        StatsModule
     ]
 })
 export class AppModule { }

@@ -1,0 +1,42 @@
+{{> header}}
+{{> navbar}}
+{{> sidebar}}
+<main class="col-md-9 ms-sm-auto col-lg-10 px-md-4">
+    <div
+        class="d-flex justify-content-between flex-wrap flex-md-nowrap align-items-center pt-3 pb-2 mb-3 border-bottom">
+        <h1 class="h2">Cтатистика использования GPU:</h1>
+    </div>
+    {{#if isFound}}
+    <h3 class="h4"> Статистика GPU:</h3>
+    <div class="table-responsive">
+        <table class="table">
+            <thead>
+                <tr>
+                    <th scope="col">Номер GPU</th>
+                    <th scope="col">потребляемая мощность</th>
+                    <th scope="col">Температура кристалла</th>
+                    <th scope="col">sm</th>
+                    <th scope="col">использование памяти %</th>
+                    <th scope="col">утилизация энкодера %</th>
+                    <th scope="col">утилизация декодера %</th>
+                    <th scope="col">шина pci-e<->GPU, RX, MB/s</th>
+                    <th scope="col">шина pci-e<->GPU, TX, MB/s</th>
+                </tr>
+            </thead>
+            <tbody>
+                {{#each stats}}
+                <tr>
+                    {{#each this}}
+                    <th scope="row">{{this}}</th>
+                    {{/each}}
+                </tr>
+
+                {{/each}}
+            </tbody>
+        </table>
+    </div>
+    {{else}}
+    <p>команда nvidia-smi не найдена или нет доступных GPU</p>
+    {{/if}}
+</main>
+{{> footer}}
