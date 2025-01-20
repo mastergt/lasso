@@ -14,7 +14,7 @@ export class AuthController {
     ) { }
     @Get('login')
     @Render('login')
-    login(@Req() request: Request, @Res() res: Response) {
+    login() {
         this.logger.debug(`render login form`, this.prefix)
     }
     // Тут теперь - проверка авторизации и редирект.
@@ -40,7 +40,6 @@ export class AuthController {
     @Render('userprofile')
     userProfile(@Req() request: Request, @Res() res: Response) {
         this.logger.debug(`render login form`, this.prefix)
-        let username;
         let tokenData = this.service.extractToken(request);
         this.logger.debug(tokenData);
         return { username: tokenData.username }
