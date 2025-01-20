@@ -1,7 +1,9 @@
-import { Body, Controller, Get, Post, Render, Req, Res } from '@nestjs/common';
+import { Body, Controller, Get, Post, Render, Req, Res, UseGuards } from '@nestjs/common';
 import { Request, Response } from 'express';
 import { LoggerService } from '../logger/logger.service';
 import { AuthService } from './auth.service';
+import { AuthGuard } from './auth.guard';
+import { ChangePassword } from './auth.interface';
 
 @Controller('auth')
 export class AuthController {
@@ -30,6 +32,43 @@ export class AuthController {
             this.logger.error(`failed to login ${body.username}`, this.prefix, '[loginSubmit]')
             return res.render('login', { error: 'error' })
         }
+
+    }
+    // Отрисовка профиля пользователя (для смены пароля) 
+    @UseGuards(AuthGuard)
+    @Get('profile')
+    @Render('userprofile')
+    userProfile(@Req() request: Request, @Res() res: Response) {
+        this.logger.debug(`render login form`, this.prefix)
+        let username;
+        let tokenData = this.service.extractToken(request);
+        this.logger.debug(tokenData);
+        return { username: tokenData.username }
+
+    }
+    // Смена пользовательского пароля. Проверить старый пароль. Если ОК. - Сменить на новый. и logout
+    @Post('password/update')
+    async changePassword(@Body() body: ChangePassword, @Res() res: Response) {
+        this.logger.debug(`user try to change password `, this.prefix, '[changePassword]')
+        this.logger.trace(body, this.prefix, '[changePassword]')
+        if (body.newpass != body.passconfirm) {
+            return res.render('userprofile', { error: 'пароли не совпадают', username: body.username })
+        }
+        if (body.newpass.length < 4) {
+            return res.render('userprofile', { error: 'Слишком короткий пароль', username: body.username })
+        }
+        let token = await this.service.login(body.username, body.oldpass);
+        if (!token) {
+            return res.render('userprofile', { error: 'неверный старый пароль', username: body.username })
+        } else {
+            let tryUpdatePass: boolean = await this.service.updateUserPassword(body.username, body.newpass)
+            if (tryUpdatePass) {
+                return res.render('userprofile', { success: 'пароль успешно обновлен.' })
+            } else {
+                return res.render('userprofile', { error: 'произошла мистическая, неизвестная ошибка...' })
+            }
+        }
+
 
     }
     @Get('logout')

@@ -6,11 +6,33 @@
         class="d-flex justify-content-between flex-wrap flex-md-nowrap align-items-center pt-3 pb-2 mb-3 border-bottom">
         <h1 class="h2">Глобальные опции приложения:</h1>
     </div>
-    <div class="form-check">
-        <input class="form-check-input" type="checkbox" value="" id="isStreamAutostart">
-        <label class="form-check-label" for="isStreamAutostart">
-            какая-то будущая опция.
-        </label>
+    <div class="card">
+        <div class="card-header">
+            Управление конфигурацией
+        </div>
+        <div class="card-body">
+            <form class="row g-3" enctype="multipart/form-data" method="POST" action="upload/config">
+                <div class="col-auto">
+                    <label for="staticEmail2" class="visually-hidden">Восстановить из архива</label>
+                    <input type="text" readonly class="form-control-plaintext" id="staticEmail2"
+                        value="Восстановить из архива">
+                </div>
+                <div class="col-auto">
+                    <input class="form-control" type="file" id="formFile" name="file">
+                </div>
+                <div class="col-auto">
+                    <button type="submit" class="btn btn-primary mb-3">Восстановить</button>
+                </div>
+            </form>
+            <div class="row">
+                <div class="col-auto">
+                    <a href="db.json" class="btn btn-success mb-3" download>Скачать копию конфига</a>
+                </div>
+            </div>
+
+
+        </div>
+    </div>
     </div>
 </main>
 {{> footer}}

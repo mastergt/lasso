@@ -39,7 +39,7 @@ export class AuthService {
             return false
         }
         try {
-            let tokenData = this.jwtService.verify(request.cookies.token, { secret: this.config.get('jwtSecret') })
+            let tokenData: JwtPayload = this.extractToken(request);
             this.logger.trace(tokenData, this.prefix, '[checkToken]');
             this.logger.info(`start validate user token`, this.prefix, '[checkToken]')
             return true;
@@ -47,6 +47,22 @@ export class AuthService {
             this.logger.error(error, this.prefix, '[checkToken]')
             return false;
         }
+    }
+    public extractToken(request: Request): JwtPayload {
+        return this.jwtService.verify(request.cookies.token, { secret: this.config.get('jwtSecret') })
+    }
+    public async updateUserPassword(username: string, password: string): Promise<boolean> {
+        let users = await this.db.storage.getData('/users');
+        this.logger.trace(users, this.prefix, '[updateUserPassword]')
+        let userIndex = users.findIndex(u => u.username == username);
+        if (userIndex == -1) {
+            this.logger.warn(`user ${username} not found`, this.prefix, '[updateUserPassword]');
+            return false;
+        }
+        let curUser = users[userIndex];
+        curUser.password = password
+        await this.db.storage.push(`/users[${userIndex}]`, curUser, true);
+        return true;
     }
     private makeToken(username,): string {
         let token: string = "";
@@ -57,4 +73,5 @@ export class AuthService {
         token = this.jwtService.sign(payload);
         return token;
     }
+
 }

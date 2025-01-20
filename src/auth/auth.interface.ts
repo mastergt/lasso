@@ -4,3 +4,10 @@ export interface JwtPayload {
     auth?: string[];
     iat?: number
 }
+
+export interface ChangePassword {
+    username: string;
+    oldpass: string;
+    newpass: string;
+    passconfirm: string;
+}

@@ -1,0 +1,20 @@
+{{> header}}
+{{> navbar}}
+{{> sidebar}}
+<main class="col-md-9 ms-sm-auto col-lg-10 px-md-4">
+    <div
+        class="d-flex justify-content-between flex-wrap flex-md-nowrap align-items-center pt-3 pb-2 mb-3 border-bottom">
+        <h1 class="h2">Конфиг загружен:</h1>
+    </div>
+    {{#if isSuccess}}
+    <div class="alert alert-warning" role="alert">
+        Чтобы применить новый конфиг нужно перезапустить приложение.
+    </div>
+    {{else}}
+    <div class="alert alert-danger" role="alert">
+        Файл конфигурации НЕ БЫЛ загружен. Он невалидный.
+    </div>
+    {{/if}}
+    </div>
+</main>
+{{> footer}}
