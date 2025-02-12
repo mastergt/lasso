@@ -147,7 +147,7 @@ export class StreamsController {
     async streamDelUnconfirm(@Body() body, @Res() res: Response) {
         this.logger.debug(`try ask to delete stream ${body.number}`, this.prefix);
         this.logger.trace(body, this.prefix, '[delete/unconfirm]');
-        return res.render('delete_unconfirm', body);
+        return res.render('stream/delete_unconfirm', body);
     }
     @UseGuards(AuthGuard)
     @Post('delete/confirm')
