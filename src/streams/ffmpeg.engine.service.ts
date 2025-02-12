@@ -5,40 +5,83 @@ import { EventEmitter } from 'stream';
 import * as moment from 'moment';
 import { kill } from 'process';
 import { Profile } from '../profiles/profiles.interface';
+import { ProcessService } from './process.engine.service';
 export class FfmpegEngineService {
     private prefix = '[FfmpegEngineService]'
     public stats: Ffmpeg = {
         restartCount: 0
     } as Ffmpeg
     private stream: any;
-    private isHeartbeat: boolean = false;
     private c: any;
+    private waitBetweenRestart: number = 1000;
+    private currentUri: string;
+    private _inputNumber: number = 0;
     public readonly events = new EventEmitter();
     public lastlog: string[] = [];
     constructor(
         private readonly logger: LoggerService,
         public readonly params: Stream,
-        private readonly profile: Profile
+        private readonly profile: Profile,
+        private readonly analyserPipe: EventEmitter // сюда -> льём данные о событиях на потоке. Пока - всё.
     ) {
         this.start()
         this.prefix = this.prefix + `[${params.name}]`
         this.events.on('log', log => {
-            // this.logger.trace(log);
             if (this.lastlog.length > 100) {
                 this.lastlog.shift();
             }
             this.lastlog.push(log);
         })
+        // При обнаружении циклических рестартов - пробуем сменить источник.Или хотя бы - замедлить скорость запросов.
+        this.analyserPipe.on('cycleRestart', data => {
+            if (this.params.number == data.stream) {
+                this.logger.debug(`cycle restart detected on this stream! ${data.stream}`, this.prefix, '[constructor]');
+                let otherInputs = this.params.inputs.filter(stream => stream.uri != this.currentUri).sort((a, b) => a.priority - b.priority);;
+                if (otherInputs.length == 0) {
+                    this.logger.info(`no another sources for stream ${this.params.number}`, this.prefix, '[cycleRestart]');
+                    this.waitBetweenRestart = 10000; // Увеличиваем время между попытками до 10 секунд.
+                } else {
+                    let currentStream = this.params.inputs.find(input => input.uri == this.currentUri);
+                    this.analyserPipe.emit('updateStream', { stream: data.stream, uri: this.currentUri, isBroken: true });
+                    currentStream.isBroken = true;
+                    this.analyserPipe.emit('streamUpdate', { stream: this.params.number, uri: this.currentUri })
+                }
 
+                /**
+                 *  далее, тут может быть принято решение о переходе на другой поток.
+                 *  И опционально: 
+                 *      - через сколько рестартов (секунд) считать поток нерабочим
+                 *      - возвращаться ли обратно на первичный поток после его восстановления. Если не возвращаться, то система будет 
+                 *  со временем выходить на самый стабильный поток.
+                 *      - если да, то через какое время.
+                 *      
+                 * Также нужно реазизовать чекера, который раз в N времени будет проверять сломанные потоки,
+                 * а также раз в M времени - резервные потоки.
+                 */
+
+            }
+        })
     }
-    public async restart() {
+    public get uri() {
+        return this.currentUri
+    }
+    public get inputNumber() {
+        return this._inputNumber
+    }
+    private async recovery() {
         this.logger.warn(`restart stream ${this.params.name}`, this.prefix, '[restart]')
-        await new Promise(f => setTimeout(f, 1000));
+        await new Promise(f => setTimeout(f, this.waitBetweenRestart));
+        this.analyserPipe.emit('restart', { stream: this.stats.number, uri: this.currentUri })
         this.stats.restartCount++;
         this.start()
     }
     public async start() {
         this.logger.info(`start stream ${this.params.name}`, this.prefix, '[start]')
+        this.params.isActive = true;
+        let isOutputAvail = await this.checkIfOutputAvail(this.params.output);
+        if (!isOutputAvail) {
+            this.logger.error(`dublicate ffmpeg process for output ${this.params.output}`);
+        }
         if (!this.stats) this.stats = {} as Ffmpeg
         this.stats.number = this.params.number;
         this.stats.isRunning = true;
@@ -46,7 +89,13 @@ export class FfmpegEngineService {
         this.stream = null;
         this.c = new AbortController();
         const { signal } = this.c;
-        this.stream = spawn('ffmpeg', this.paramsParser(this.profile.params, [this.params.input, this.params.output]), {
+        let filteredInputs = this.params.inputs.filter(el => el.isActive && !el.isBroken).sort((a, b) => a.priority - b.priority);
+        if (filteredInputs.length == 0) {
+            this.logger.warn(`no avail input! Cant start streaming`, this.prefix, '[start]');
+        }
+        this.currentUri = filteredInputs[0].uri;
+        this._inputNumber = filteredInputs[0].priority;
+        this.stream = spawn('ffmpeg', this.paramsParser(this.profile.params, [filteredInputs[0].uri, this.params.output]), {
             signal,
             shell: true
         })
@@ -68,6 +117,7 @@ export class FfmpegEngineService {
      */
     public async stop() {
         return new Promise(resolve => {
+            this.params.isActive = false;
             if (!this.stream) {
                 this.logger.warn(`stream already killed`, this.prefix);
                 return;
@@ -76,18 +126,30 @@ export class FfmpegEngineService {
                 this.logger.error(`something was wrong! not received sigkill`, this.prefix, this.params.number);
                 return resolve(true)
             }, 3000)
-            this.params.isActive = false;
-            process.kill(this.stats.pid);
-            this.stream.kill('SIGKILL');
-            this.stream = null;
-            this.events.once('close', data => {
-                this.logger.info(`stream properly closed`, this.prefix, this.params.number);
-                clearTimeout(timeout);
+            try {
+                process.kill(this.stats.pid);
+                this.stream.kill('SIGKILL');
+                this.stream = null;
+                this.events.once('close', data => {
+                    this.logger.info(`stream properly closed`, this.prefix, this.params.number);
+                    clearTimeout(timeout);
+                    return resolve(true)
+                })
+            } catch (error) {
+                this.logger.error(error, this.prefix, '[stop]');
                 return resolve(true)
-            })
+            }
+
+
 
         })
 
+    }
+    public async restart() {
+        this.logger.info(`manual restart stream ${this.params.number}`, this.prefix, '[restart]')
+        await this.stop();
+        this.stats.restartCount = 0;
+        await this.start();
     }
     private heartbeat() {
         if (!this.stream) {
@@ -114,11 +176,10 @@ export class FfmpegEngineService {
             this.logger.fatal(`child process exited with code ${code}`, this.prefix);
             this.stats.isRunning = false;
             this.stats.lastStopTime = moment().unix();
-            this.events.emit(String(this.params.number), { name: this.params.name, number: this.params.number, log: 'close' })
+            this.events.emit('log', { name: this.params.name, number: this.params.number, log: 'close' })
             this.events.emit('close', true);
-            if (this.params.isActive) this.restart()
+            if (this.params.isActive) this.recovery()
         });
-        this.isHeartbeat = true;
     }
     private paramsParser(params: any[], vars: any[]) {
         let parsedArr = []
@@ -144,5 +205,16 @@ export class FfmpegEngineService {
     }
     private async delay(ms: number) {
         return new Promise(resolve => setTimeout(resolve, ms));
+    }
+    private async checkIfOutputAvail(uri: string): Promise<boolean> {
+        let obj = new ProcessService(this.logger)
+        let data: string = await obj.collect(uri)
+        if (/ffmpeg/.test(data)) {
+            this.logger.trace(data, this.prefix, '[checkIfOutputAvail]');
+            this.logger.warn(`process with same output already exist!`, this.prefix, '[checkIfOutputAvail]')
+            return false
+        }
+
+        return true;
     }
 }

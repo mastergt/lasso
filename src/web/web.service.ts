@@ -5,6 +5,10 @@ import { ConfigService } from '../config/config.service';
 import { StreamsService } from '../streams/streams.service';
 import * as fs from 'fs';
 import { join } from 'path';
+import { Ffmpeg, FrontStream, Stream } from '../streams/stream.interface';
+import { FfmpegEngineService } from '../streams/ffmpeg.engine.service';
+import * as moment from 'moment';
+
 @Injectable()
 export class WebService {
     private readonly prefix = '[WebService]'
@@ -15,10 +19,38 @@ export class WebService {
         private readonly stream: StreamsService
     ) { }
 
-    public async getListStreams() {
-        let streams = await this.stream.getStreamList()
-        // this.logger.trace(streams, this.prefix);
-        return streams;
+
+    public async makeFrontStreamList(): Promise<FrontStream[]> {
+        let frontStreams: FrontStream[] = [];
+        let streams: Stream[] = await this.stream.findAllStreams()
+        let onlineStreams: FfmpegEngineService[] = await this.stream.findAllOnlineStreams();
+        streams.forEach(stream => {
+            let frontStream: FrontStream = Object.assign({}, stream) as unknown as FrontStream;
+            let onlineStream = onlineStreams.find(r => r.params.number == stream.number);
+            if (onlineStream) {
+                if (!frontStream.ffmpeg) frontStream.ffmpeg = {} as Ffmpeg;
+                moment.locale('ru');
+                frontStream.ffmpeg.isRunning = onlineStream.stats.isRunning
+                if (frontStream.ffmpeg.isRunning) {
+                    frontStream.ffmpeg.isRunningPretty = 'работает';
+                    frontStream.ffmpeg.lastWorkTimePretty = moment.unix(onlineStream.stats.lastStartTime).fromNow();
+                    frontStream.ffmpeg.lastStartTimePretty = moment.unix(onlineStream.stats.lastStartTime).format('DD-MM-YYYY HH:mm');
+                    frontStream.ffmpeg.pid = onlineStream.stats.pid;
+                    frontStream.ffmpeg.restartCount = onlineStream.stats.restartCount;
+                    frontStream.ffmpeg.inputNumber = onlineStream.inputNumber;
+                }
+                else {
+                    frontStream.ffmpeg.isRunningPretty = 'остановлен';
+                    frontStream.ffmpeg.lastWorkTimePretty = null;
+                    frontStream.ffmpeg.lastStartTimePretty = null;
+                }
+            }
+            else {
+                frontStream.ffmpeg = {} as Ffmpeg;
+            }
+            frontStreams.push(frontStream);
+        })
+        return frontStreams;
     }
     public rewriteConfig(data: Buffer): boolean {
         let isValid = false;

@@ -1,10 +1,12 @@
-import { Injectable } from '@nestjs/common';
+import { forwardRef, Inject, Injectable } from '@nestjs/common';
 import { LoggerService } from '../logger/logger.service';
 import { DbService } from '../db/db.service';
 import { FfmpegEngineService } from './ffmpeg.engine.service'
-import { Stream, Ffmpeg, FrontStream } from './stream.interface';
+import { Stream, Ffmpeg, FrontStream, StreamInput } from './stream.interface';
 import * as moment from 'moment';
 import { Profile } from '../profiles/profiles.interface';
+import { AnalyserService } from './analyser.service';
+
 // import delay from 'delay';
 
 /**
@@ -13,54 +15,34 @@ import { Profile } from '../profiles/profiles.interface';
 @Injectable()
 export class StreamsService {
     private readonly prefix = '[StreamsService]'
-    private runningStreams: FfmpegEngineService[] = []
+    private runningStreams: FfmpegEngineService[] = [];
     constructor(
         private readonly logger: LoggerService,
-        private readonly db: DbService
+        private readonly db: DbService,
+        @Inject(forwardRef(() => AnalyserService))
+        private readonly analyser: AnalyserService
     ) {
         this.db.isDbReady.on('yes', () => {
             this.starter()
         })
     }
+    public async findAllStreams(): Promise<Stream[]> {
+        let streams: Stream[] = await this.db.storage.getData('/streams');
+        return streams;
+    }
+    public async findAllOnlineStreams(): Promise<FfmpegEngineService[]> {
+        let onlineStreams: FfmpegEngineService[] = this.runningStreams;
+        return onlineStreams;
+    }
     /**
      * Для web-интерфейса. Получить список стримов. Будем получать 2 массива. Из конфига и из памяти.
      * Мержить и отдавать.
      */
-    public async getStreamList(): Promise<FrontStream[]> {
-        let frontStreams: FrontStream[] = [];
-        let streams: Stream[] = await this.db.storage.getData('/streams');
-        let onlineStreams: FfmpegEngineService[] = this.runningStreams;
-        streams.forEach(stream => {
-            let frontStream: FrontStream = Object.assign({}, stream) as unknown as FrontStream;
-            let onlineStream = onlineStreams.find(r => r.params.number == stream.number);
-            if (onlineStream) {
-                if (!frontStream.ffmpeg) frontStream.ffmpeg = {} as Ffmpeg;
-                moment.locale('ru');
-                frontStream.ffmpeg.isRunning = onlineStream.stats.isRunning
-                if (frontStream.ffmpeg.isRunning) {
-                    frontStream.ffmpeg.isRunningPretty = 'работает';
-                    frontStream.ffmpeg.lastWorkTimePretty = moment.unix(onlineStream.stats.lastStartTime).fromNow();
-                    frontStream.ffmpeg.lastStartTimePretty = moment.unix(onlineStream.stats.lastStartTime).format('DD-MM-YYYY HH:mm');
-                    frontStream.ffmpeg.pid = onlineStream.stats.pid;
-                    frontStream.ffmpeg.restartCount = onlineStream.stats.restartCount;
-                }
-                else {
-                    frontStream.ffmpeg.isRunningPretty = 'остановлен';
-                    frontStream.ffmpeg.lastWorkTimePretty = null;
-                    frontStream.ffmpeg.lastStartTimePretty = null;
-                }
-            }
-            else {
-                frontStream.ffmpeg = {} as Ffmpeg;
-            }
-            frontStreams.push(frontStream);
-        })
-        return frontStreams;
-    }
+
     public async starter() {
         this.delay(1000);
         let profiles: Profile[] = await this.profileLoader();
-        let streams: Stream[] = await this.db.storage.getData('/streams')
+        let streams: Stream[] = await this.findAllStreams();
         if (Array.isArray(streams)) {
             for (let stream of streams) {
                 await this.startStream(stream, profiles);
@@ -76,8 +58,17 @@ export class StreamsService {
         return this.runningStreams.find(stream => stream.params.number == streamNumber);
 
     }
+    public async restartRunningStream(streamNumber: number): Promise<boolean> {
+        let stream = this.findRunningStream(streamNumber);
+        if (!stream) {
+            this.logger.warn(`cant find online stream ${streamNumber}`, this.prefix);
+            return false;
+        }
+        await stream.restart();
+        return true;
+    }
     public async findStream(streamNumber: number): Promise<Stream> {
-        let streams: Stream[] = await this.db.storage.getData('/streams');
+        let streams: Stream[] = await this.findAllStreams();
         let stream = streams.find(stream => stream.number == streamNumber);
         if (stream) return stream;
     }
@@ -121,6 +112,17 @@ export class StreamsService {
     public async updateStream(stream: Stream): Promise<boolean> {
         let index = await this.db.storage.getIndex('/streams', stream.number, "number");
         this.logger.debug(index, this.prefix, '[updateStream]')
+        stream.inputs.forEach(input => {
+            if (!input.isActive) input.isActive = false;
+            if (!input.isBroken) input.isBroken = false;
+            if (!input.lastTimeCheck) input.lastTimeCheck = 0;
+            input.priority = Number(input.priority);
+        })
+        stream.inputs.sort((a, b) => {
+            if (a.priority > b.priority) return 1;
+            else return -1;
+        })
+        this.logger.trace(stream.inputs, this.prefix, '[updateStream]');
         let currStream: Stream = await this.findStream(stream.number);
         if (!currStream) {
             this.logger.error(`failed to update stream ${stream.number} - not found in config`, this.prefix, '[updateStream]');
@@ -154,7 +156,7 @@ export class StreamsService {
         return true;
     }
     public async detectUniqueFreeNumber() {
-        let streams: Stream[] = await this.db.storage.getData('/streams');
+        let streams: Stream[] = await this.findAllStreams();
         let i = 1;
         while (true) {
             if (streams.find(str => str.number == i)) i++;
@@ -163,7 +165,7 @@ export class StreamsService {
         return i;
     }
     private async startStream(stream: Stream, profiles: Profile[]) {
-        if (!stream.ffmpegProfile || !stream.input || !stream.output || !stream.name) {
+        if (!stream.ffmpegProfile || !stream.inputs || !stream.output || !stream.name) {
             this.logger.debug(`wrong stream ${stream.name} configuration.Skip it`)
             return;
         }
@@ -173,10 +175,11 @@ export class StreamsService {
             return;
         } else {
             if (stream.isActive)
-                this.runningStreams.push(new FfmpegEngineService(this.logger, stream, profileParams))
+                this.runningStreams.push(new FfmpegEngineService(this.logger, stream, profileParams, this.analyser.eventPipe))
             else this.logger.info(`${stream.name} is not active`, this.prefix, '[starter]')
         }
     }
+
     private async profileLoader(): Promise<Profile[]> {
         this.logger.debug(`start profile loader`, this.prefix, '[profileLoader]');
         try {
@@ -192,7 +195,32 @@ export class StreamsService {
         }
 
     }
-    private async delay(ms: number) {
+    /**
+     * Изменить приобритет на первый у источника какого-то канала.
+     * @param uri 
+     * @param number 
+     */
+    public async topUriPriority(number: number, uri: string): Promise<boolean> {
+        let curStream: Stream = await this.findStream(number);
+        if (!curStream) {
+            this.logger.error(`stream ${number} not found in DB!`, this.prefix, '[topUriPriority]')
+            return false;
+        }
+        let index = curStream.inputs.findIndex(r => r.uri == uri);
+        if (index == -1) {
+            this.logger.warn(`${uri} for stream ${number} - not found`, this.prefix, '[topUriPriority]')
+            return false
+        }
+        let input = curStream.inputs.splice(index, 1);
+        curStream.inputs.unshift(input[0]);
+        // Пересчитать priority
+        let i = 1;
+        curStream.inputs.forEach(input => {
+            input.priority = i;
+            i++;
+        })
+    }
+    public async delay(ms: number) {
         return new Promise(resolve => setTimeout(resolve, ms));
     }
 }

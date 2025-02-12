@@ -3,7 +3,7 @@ import { Request, Response } from 'express';
 import { LoggerService } from '../logger/logger.service';
 import { WebService } from './web.service';
 import { AuthGuard } from '../auth/auth.guard';
-import { Stream } from '../streams/stream.interface';
+import { FrontStream, Stream } from '../streams/stream.interface';
 import { createReadStream } from 'fs';
 import { join } from 'path';
 import { FileInterceptor } from '@nestjs/platform-express';
@@ -20,7 +20,7 @@ export class WebController {
     @Render('index')
     async index() {
         this.logger.debug(`render index`)
-        let streams: Stream[] = await this.service.getListStreams();
+        let streams: FrontStream[] = await this.service.makeFrontStreamList();
         // this.logger.trace(streams, this.prefix, '[index]')
         return { streams: streams }
     }

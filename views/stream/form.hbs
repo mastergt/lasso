@@ -31,19 +31,19 @@
                             </div>
                         </div>
                         <div class="mb-3">
+                           
                             <label for="nameId" class="form-label">название потока</label>
                             <input type="text" name="name" class="form-control" id="nameId" aria-describedby="nameHelp"
                                 value="{{this.stream.name}}">
                             <div id="nameHelp" class="form-text">Обычно - название потока канала.
                             </div>
                         </div>
-                        <div class="mb-3">
-                            <label for="inputId" class="form-label">URI входного потока</label>
-                            <input type="text" name="input" class="form-control" id="inputId"
-                                aria-describedby="inputHelp" value="{{this.stream.input}}">
-                            <div id="inputHelp" class="form-text">Что будет поступать ffmpeg на вход. HLS не рекомендую
-                            </div>
+
+                        {{!-- заполнение через скрипт --}}
+                        <div class="mb-3" id="inputsId"></div>
+                        <div id="inputHelp" class="form-text">Что будет поступать ffmpeg на вход. HLS не рекомендую
                         </div>
+
                         <div class="mb-3">
                             <select name="ffmpegProfile" class="form-select" aria-label="Default select example">
                                 {{#if this.isNotSelected}}
@@ -84,13 +84,10 @@
             <div class="col-4"></div>
         </div>
     </div>
-
+    <div id="inputsFormRawId">
+        <input type="hidden" id="inputsRawId" value="{{toJSON stream.inputs}}">
+    </div>
 </main>
 {{> footer}}
-{{!--
-<script src="https://cdn.jsdelivr.net/npm/handlebars@latest/dist/handlebars.js"></script>
-<script>
-    Handlebars.registerHelper('loud2', function (aString) {
-        return aString.toUpperCase()
-    })
-</script> --}}
+<script src='/js/jquery-3.7.1.min.js'></script>
+<script src='/js/streamform.js'></script>

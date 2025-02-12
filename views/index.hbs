@@ -19,6 +19,7 @@
                     <th scope="col">Название</th>
                     <th scope="col">Время старта</th>
                     <th scope="col">Времени прошло</th>
+                    <th scope="col">Текущий № потока</th>
                     <th scope="col">кол-во рестартов</th>
                     <th scope="col">id процесса ffmpeg</th>
                     <th scope="col">ffmpeg профиль</th>
@@ -36,6 +37,7 @@
                     <td>{{this.name}}</td>
                     <td>{{this.ffmpeg.lastStartTimePretty}}</td>
                     <td>{{this.ffmpeg.lastWorkTimePretty}}</td>
+                    <td>{{this.ffmpeg.inputNumber}}</td>
                     <td>{{this.ffmpeg.restartCount}}</td>
                     <td>{{this.ffmpeg.pid}}</td>
                     <td>{{this.ffmpegProfile}}</td>
@@ -64,7 +66,7 @@
                         <form action="/streams/logs" method="GET">
                             <input type="hidden" name="number" value="{{this.number}}">
                             <input type="hidden" name="name" value="{{this.name}}">
-                            <button type="submit" class="btn btn-secondary">Лог</button>
+                            <button type="submit" class="btn btn-secondary">Инфо</button>
                         </form>
                     </td>
                     <td>

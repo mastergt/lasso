@@ -8,6 +8,7 @@ import { AuthModule } from './auth/auth.module';
 import { ProfilesModule } from './profiles/profiles.module';
 import { OptionsModule } from './options/options.module';
 import { StatsModule } from './stats/stats.module';
+import { ShedulerModule } from './scheduler/scheduler.module';
 
 @Module({
     imports: [
@@ -19,7 +20,8 @@ import { StatsModule } from './stats/stats.module';
         AuthModule,
         ProfilesModule,
         OptionsModule,
-        StatsModule
+        StatsModule,
+        ShedulerModule
     ]
 })
 export class AppModule { }

@@ -1,0 +1,127 @@
+{{> header}}
+{{> navbar}}
+{{> sidebar}}
+
+<main class="col-md-9 ms-sm-auto col-lg-10 px-md-4">
+
+    <div
+        class="d-flex justify-content-between flex-wrap flex-md-nowrap align-items-center pt-3 pb-2 mb-3 border-bottom">
+
+    </div>
+    <ul id='messages'></ul>
+    <div class="container">
+        <div class="row">
+            <div class="alert alert-secondary" role="alert">
+                Состояние входных URI стрима: <b>{{this.name}}</b>
+            </div>
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th scope="col">#</th>
+                        <th scope="col">URI</th>
+                        <th scope="col">Состояние источника</th>
+                        <th scope="col"></th>
+                        <th scope="col"></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {{#each inputs}}
+                    <tr class=table-{{this.trclass}}>
+                        <th scope="row">{{this.priority}}</th>
+                        <td>{{this.uri}}</td>
+                        <td>{{this.status}}</td>
+                        {{#if this.buttonDisabled}}
+                        <td><button type="submit" class="btn btn-success btn-sm" disabled>Переключить</button></td>
+                        <td><button type="submit" class="btn btn-success btn-sm" disabled>Запланировать
+                                переключение</button>
+                        </td>
+                        {{else}}
+                        <form action="/streams/switch" method="POST">
+                            <input type="hidden" name="uri" id="_uriId" value="{{this.uri}}">
+                            <input type="hidden" name="number" id="_numberId" value="{{../number}}">
+                            <input type="hidden" name="name" id="_nameId" value="{{../name}}">
+                            <td><button type="submit" class="btn btn-warning btn-sm">Переключить</button></td>
+                        </form>
+                        <td><button name="shedule" class="btn btn-success btn-sm" data-bs-toggle="modal"
+                                data-bs-target="#switchModal" value="[{{../number}},{{this.uri}}]">Запланировать
+                                переключение </button>
+                        </td>
+                        {{/if}}
+                    </tr>
+                    {{/each}}
+                </tbody>
+            </table>
+
+
+            <!-- Modal -->
+            <div class="modal fade" id="switchModal" tabindex="-1" aria-labelledby="exampleModalLabel"
+                aria-hidden="true">
+                <div class="modal-dialog">
+                    <div class="modal-content">
+                        <div class="modal-header">
+                            <h5 class="modal-title" id="exampleModalLabel">Планировщик переключения</h5>
+                            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                        </div>
+                        <div class="modal-body">
+                            <p>Когда будем переключать источник вещания?</p>
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox" id="_firstFlapId" value=""
+                                    id="flexCheckDefault">
+                                <label class="form-check-label" for="flexCheckDefault">
+                                    При первом падении текущего источника
+                                </label>
+                            </div>
+                            <p>или</p>
+                            <div class="cs-form">
+                                <input type="time" id="_modalTimeId" class="form-control" value="05:00" />
+                            </div>
+                            <input type="hidden" name="uri" id="_modalUriId">
+                        </div>
+                        <div class="modal-footer">
+                            <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">отмена</button>
+                            <button type="button" class="btn btn-primary" id="shedulerSave">Применить</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+
+        </div>
+        <div class="row">
+            <div class="alert alert-secondary" role="alert">
+                Запрос логов по потоку: <b>{{this.name}}</b>
+            </div>
+
+        </div>
+        <div class="row">
+            <div class="col">
+                <button type="submit" id='stopButton' class="btn btn-danger">Остановить запрос логов</button>
+                <button type="submit" id='startButton' class="btn btn-success">Запустить запрос логов</button>
+            </div>
+            <div class="col"></div>
+            <div class="col"></div>
+            <div class="col"></div>
+        </div>
+        <div class="row">
+            <div id="logs" class="window-fixed">
+            </div>
+        </div>
+
+
+    </div>
+</main>
+<div>
+
+</div>
+{{> footer}}
+<script src='/js/socket.io.js'></script>
+<script src='/js/jquery-3.7.1.min.js'></script>
+<script src='/js/streamlogs.js'></script>
+<style>
+    .window-fixed {
+        background-color: rgba(232, 242, 246, 0.619);
+        width: 90%;
+        height: 800px;
+        overflow: scroll;
+    }
+</style>

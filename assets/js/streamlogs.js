@@ -52,3 +52,45 @@ var getUrlParameter = function getUrlParameter(sParam) {
     return false;
 };
 startReceiveLog();
+
+
+// ========== Модальное окно планировщика переключения источника =======
+$('#shedulerSave').click(function () {
+    console.log(`click!`)
+    let uri = $('#_modalUriId').val();
+    console.log(uri)
+    let time = $('#_modalTimeId').val();
+    console.log(time)
+
+    let number = $('#_numberId').val();
+    console.log(number);
+    let firstFlap = false;
+    if ($('#_firstFlapId').is(":checked")) {
+        firstFlap = true;
+    }
+    console.log(firstFlap);
+    $.ajax({
+        url: 'sheduler/create',
+        data: {
+            number: number,
+            uri: uri,
+            isFlap: firstFlap,
+            time: time
+        },
+        success: function () {
+            console.log(`request success`)
+            $('#switchModal').modal('hide');
+        },
+        dataType: 'json'
+    });
+
+
+});
+// Перенос данных в модальное окно.
+$('button[name="shedule"]').click(buttonClickUp)
+function buttonClickUp() {
+    console.log(`open modal!`)
+    let uri = $(this).parent().prev().prev().prev().prev().val();
+    console.log(uri)
+    $('#_modalUriId').val(uri)
+}

@@ -25,6 +25,7 @@ async function bootstrap() {
     hbs.registerHelper({
         hlp: (echo) => `Echo: ${echo}.`,
         loud: (aString) => aString.toUpperCase(),
+        toJSON: (obj) => JSON.stringify(obj),
         option: (value, label, selectedValue) => {
             var selectedProperty = value == selectedValue ? 'selected="selected"' : '';
             console.log(`${value}  ${selectedValue}`);

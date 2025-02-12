@@ -59,9 +59,68 @@
         {
             "number": "1",
             "name": "Первый канал пример",
-            "input": "http://127.0.0.1:7001/iptv/orig/channel/1",
+            "inputs": [
+                {
+                    "priority": 1,
+                    "uri": "http://95.174.96.23:7001/iptv/orig/channel/2x2_dev",
+                    "isActive": "on",
+                    "isBroken": false,
+                    "lastTimeCheck": 0
+                },
+                {
+                    "priority": 2,
+                    "uri": "http://95.174.96.23:7001/iptv/orig/channel/2x2_dev_broken",
+                    "isActive": "on",
+                    "isBroken": true,
+                    "lastTimeCheck": 1739341320,
+                    "streams": []
+                },
+                {
+                    "priority": 3,
+                    "uri": "udp://233.242.0.1:1234",
+                    "isActive": "on",
+                    "isBroken": true,
+                    "lastTimeCheck": 1739341325,
+                    "streams": []
+                }
+            ],
             "ffmpegProfile": "sd 264 cuda example",
-            "output": "udp://233.231.0.1:1234?pkt_size=1316",
+            "output": "udp://233.230.0.1:1234?pkt_size=1316",
+            "isActive": true,
+            "_locals": {}
+        },
+        {
+            "number": "2",
+            "name": "Второй канал DEV",
+            "inputs": [
+                {
+                    "priority": 1,
+                    "uri": "http://95.174.96.23:7001/iptv/orig/channel/pyatnica",
+                    "isActive": "on",
+                    "isBroken": false,
+                    "lastTimeCheck": 1739341325,
+                    "streams": [
+                        "  Stream #0:0[0x80d]: Video: h264 (Main) ([27][0][0][0] / 0x001B), yuv420p(tv, bt470bg, top first), 720x576 [SAR 16:11 DAR 20:11], 25 fps, 50 tbr, 90k tbn",
+                        "  Stream #0:1[0x80e]: Audio: mp2 (mp3float) ([3][0][0][0] / 0x0003), 48000 Hz, stereo, fltp, 192 kb/s",
+                        "  Stream #0:2[0x810](rus): Subtitle: dvb_teletext ([6][0][0][0] / 0x0006)",
+                        "  Stream #0:3[0x12]: Data: epg"
+                    ]
+                },
+                {
+                    "priority": 2,
+                    "uri": "http://95.174.96.23:7001/iptv/orig/channel/2x2_dev",
+                    "isActive": "on",
+                    "isBroken": false,
+                    "lastTimeCheck": 1739341331,
+                    "streams": [
+                        "  Stream #0:1[0x4b3]: Video: mpeg2video (Main) ([2][0][0][0] / 0x0002), yuv420p(tv, top first), 720x576 [SAR 64:45 DAR 16:9], 25 fps, 25 tbr, 90k tbn",
+                        "  Stream #0:2[0x89b](rus): Audio: mp2 (mp3float) ([3][0][0][0] / 0x0003), 48000 Hz, stereo, fltp, 160 kb/s",
+                        "  Stream #0:0[0x12]: Data: epg"
+                    ]
+                }
+            ],
+            "ffmpegProfile": "sd 264 cuda example",
+            "output": "udp://233.230.0.2:1234?pkt_size=1316",
             "isActive": false
         }
     ],
@@ -70,5 +129,11 @@
             "username": "admin",
             "password": "admin"
         }
-    ]
+    ],
+    "settings": {
+        "refreshStreams": {
+            "enabled": true,
+            "interval": 5
+        }
+    }
 }

@@ -3,12 +3,14 @@ import { StreamsService } from './streams.service';
 import { StreamsController } from './streams.controller';
 import { ProfilesModule } from '../profiles/profiles.module';
 import { EventsGateway } from './events.gateway';
+import { AnalyserService } from './analyser.service';
 
 @Module({
     imports: [ProfilesModule],
     providers: [
         StreamsService,
-        EventsGateway
+        EventsGateway,
+        AnalyserService
     ],
     controllers: [StreamsController],
     exports: [
