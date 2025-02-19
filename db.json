@@ -55,41 +55,7 @@
             ]
         }
     ],
-    "streams": [
-        {
-            "number": "1",
-            "name": "Первый канал пример",
-            "inputs": [
-                {
-                    "priority": 1,
-                    "uri": "http://95.174.96.23:7001/iptv/orig/channel/2x2_dev",
-                    "isActive": "on",
-                    "isBroken": false,
-                    "lastTimeCheck": 0
-                },
-                {
-                    "priority": 2,
-                    "uri": "http://95.174.96.23:7001/iptv/orig/channel/2x2_dev_broken",
-                    "isActive": "on",
-                    "isBroken": true,
-                    "lastTimeCheck": 1739343960,
-                    "streams": []
-                },
-                {
-                    "priority": 3,
-                    "uri": "udp://233.242.0.1:1234",
-                    "isActive": "on",
-                    "isBroken": true,
-                    "lastTimeCheck": 1739343965,
-                    "streams": []
-                }
-            ],
-            "ffmpegProfile": "sd 264 cuda",
-            "output": "udp://233.230.0.1:1234?pkt_size=1316",
-            "isActive": true,
-            "_locals": {}
-        }
-    ],
+    "streams": [],
     "users": [
         {
             "username": "admin",

@@ -147,10 +147,15 @@ export class StreamsService {
     public async deteleStream(number: number): Promise<boolean> {
         let index = await this.db.storage.getIndex('/streams', number, "number");
         this.logger.debug(index, this.prefix, '[deteleStream]')
-        let currStream = this.findStream(number);
+        let currStream = await this.findStream(number);
         if (!currStream) {
             this.logger.error(`failed to delete stream ${number} - not found in config`, this.prefix, '[deteleStream]');
             return false;
+        }
+        let runningStreamIndex: number = this.runningStreams.findIndex(stream => stream.params.number == number);
+        if (runningStreamIndex != -1) {
+            await this.runningStreams[runningStreamIndex].stop();
+            this.runningStreams.splice(runningStreamIndex, 1);
         }
         await this.db.storage.delete(`/streams[${index}]`);
         return true;
