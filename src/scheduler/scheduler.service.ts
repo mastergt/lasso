@@ -29,8 +29,8 @@ export class SchedulerService {
             this.logger.info(`start`, this.prefix);
             let streams = await this.service.findAllStreams();
             let now = moment().unix();
-            streams.forEach(stream => {
-                stream.inputs.forEach(input => {
+            for (let stream of streams) {
+                for (let input of stream.inputs) {
                     if (input.scheduled) {
                         this.logger.trace(input, this.prefix, '[start]');
                         let time = input.scheduled.at;
@@ -47,13 +47,13 @@ export class SchedulerService {
                         }
 
                     }
-                })
-            })
+                }
+            }
         });
     }
     private async executeTask(number: number, uri: string) {
         this.logger.info(`start execute scheduled task for stream:${number}, uri: ${uri}`, this.prefix, '[executeTask]')
-        let switchRes = await this.service.topUriPriority(number, uri);
+        let switchRes: boolean = await this.service.topUriPriority(number, uri);
         let restartRes: boolean = false;
         if (switchRes) restartRes = await this.service.restartRunningStream(number);
         this.logger.info(`execute scheduled task for stream:${number}, uri: ${uri} finished. ${restartRes}`, this.prefix, '[executeTask]')

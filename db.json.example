@@ -55,7 +55,29 @@
             ]
         }
     ],
-    "streams": [],
+    "streams": [
+        {
+            "number": "1",
+            "name": "test",
+            "inputs": [
+                {
+                    "priority": 1,
+                    "uri": "udp://233.233.1.1",
+                    "isActive": "on",
+                    "isBroken": false
+                },
+                {
+                    "priority": 2,
+                    "uri": "http://example.com/iptv/channel/test",
+                    "isActive": "on",
+                    "isBroken": false
+                }
+            ],
+            "ffmpegProfile": "sd 264 cuda",
+            "output": "udp://233.230.0.1:1234?pkt_size=1316",
+            "isActive": true
+        }
+    ],
     "users": [
         {
             "username": "admin",

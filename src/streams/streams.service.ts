@@ -59,6 +59,7 @@ export class StreamsService {
 
     }
     public async restartRunningStream(streamNumber: number): Promise<boolean> {
+        this.logger.debug(`try to restart stream ${streamNumber}`, this.prefix, '[restartRunningStream]')
         let stream = this.findRunningStream(streamNumber);
         if (!stream) {
             this.logger.warn(`cant find online stream ${streamNumber}`, this.prefix);
@@ -206,6 +207,7 @@ export class StreamsService {
      * @param number 
      */
     public async topUriPriority(number: number, uri: string): Promise<boolean> {
+        this.logger.debug(`set stream ${number}, input uri ${uri} to top`, this.prefix, '[topUriPriority]')
         let curStream: Stream = await this.findStream(number);
         if (!curStream) {
             this.logger.error(`stream ${number} not found in DB!`, this.prefix, '[topUriPriority]')
@@ -224,6 +226,7 @@ export class StreamsService {
             input.priority = i;
             i++;
         })
+        return true;
     }
     public async delay(ms: number) {
         return new Promise(resolve => setTimeout(resolve, ms));
