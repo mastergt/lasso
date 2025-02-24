@@ -9,6 +9,13 @@
     </div>
     <div class="container">
         <div class="row">
+            {{#if this.error}}
+            <div class="alert alert-danger" role="alert">
+                {{error}}
+            </div>
+            {{/if}}
+        </div>
+        <div class="row">
             <div class="col-8">
                 {{#if this.isCreate}}
                 <form action="/streams/create" method="POST">
@@ -31,7 +38,7 @@
                             </div>
                         </div>
                         <div class="mb-3">
-                           
+
                             <label for="nameId" class="form-label">название потока</label>
                             <input type="text" name="name" class="form-control" id="nameId" aria-describedby="nameHelp"
                                 value="{{this.stream.name}}">

@@ -231,4 +231,39 @@ export class StreamsService {
     public async delay(ms: number) {
         return new Promise(resolve => setTimeout(resolve, ms));
     }
+    public validateStream(stream: Stream) {
+        let checkRes = {
+            isValid: true,
+            message: ''
+        }
+        if (!stream.name) {
+            checkRes.message = "Не задано имя потока. \n";
+            checkRes.isValid = false;
+        }
+        if (!stream.number) {
+            checkRes.message += "Не задан номер потока. \n";
+            checkRes.isValid = false;
+        }
+        if (isNaN(Number(stream.number))) {
+            checkRes.message += "Не корректный номер потока. Укажите число. \n";
+            checkRes.isValid = false;
+        } else if (Number(stream.number) < 0) {
+            checkRes.message += "Нужно указать число больше нуля. \n";
+            checkRes.isValid = false;
+        }
+
+        if (!stream.output) {
+            checkRes.message += "Не задан URL выходного потока. \n";
+            checkRes.isValid = false;
+        }
+        if (!stream.ffmpegProfile) {
+            checkRes.message += "Не выбран ffmpeg профиль \n";
+            checkRes.isValid = false;
+        }
+        if (stream.inputs.length == 0) {
+            checkRes.message += "Не добавлен ни один источник. \n";
+            checkRes.isValid = false;
+        }
+        return checkRes;
+    }
 }

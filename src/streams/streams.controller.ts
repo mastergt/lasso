@@ -6,6 +6,7 @@ import { FfmpegEngineService } from './ffmpeg.engine.service';
 import { SaveStream, Stream, Ffmpeg, LogStreamInput, LogStream } from './stream.interface';
 import { AuthGuard } from '../auth/auth.guard';
 import { ProfilesService } from '../profiles/profiles.service';
+import { error } from 'console';
 /**
  * Контроллер для управления потоками. 
  * Задачи:
@@ -118,6 +119,17 @@ export class StreamsController {
             input.uri = input.uri.replace(/\s/g, '');
             if (input.uri) return true;
         })
+        let checkStreamRes = this.service.validateStream(stream);
+        if (!checkStreamRes.isValid) {
+            let profiles = await this.profileService.getProfileNames();
+            return res.render('stream/form', {
+                isCreate: true,
+                isClone: true,
+                stream: stream,
+                profiles: profiles,
+                error: checkStreamRes.message
+            })
+        }
         await this.service.createStream(stream)
         return res.redirect('/');
     }
