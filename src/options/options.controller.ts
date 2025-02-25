@@ -1,4 +1,4 @@
-import { Controller, Get, Render, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Put, Query, Render, UseGuards } from '@nestjs/common';
 import { LoggerService } from '../logger/logger.service';
 import { AuthGuard } from '../auth/auth.guard';
 import { OptionsService } from './options.service';
@@ -18,5 +18,14 @@ export class OptionsController {
         let options = []
         // this.logger.trace(profileNames, this.prefix, '[renderOptions]')
         return { options: options };
+    }
+    @Get('isautostartstream')
+    async isAutoStartStreamGet() {
+        return await this.service.isAutostartStream();
+    }
+    @Put('isautostartstream')
+    async updateOptAutoStart(@Body('val') val: any) {
+        this.logger.debug(val, this.prefix, '[updateOptAutoStart]');
+        await this.service.setIsAutostartStream(val);
     }
 }

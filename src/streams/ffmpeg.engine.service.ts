@@ -6,6 +6,7 @@ import * as moment from 'moment';
 import { kill } from 'process';
 import { Profile } from '../profiles/profiles.interface';
 import { ProcessService } from './process.engine.service';
+import { clear } from 'console';
 export class FfmpegEngineService {
     private prefix = '[FfmpegEngineService]'
     public stats: Ffmpeg = {
@@ -16,6 +17,7 @@ export class FfmpegEngineService {
     private waitBetweenRestart: number = 1000;
     private currentUri: string;
     private _inputNumber: number = 0;
+    private _timeoutLog;
     public readonly events = new EventEmitter();
     public lastlog: string[] = [];
     constructor(
@@ -69,7 +71,7 @@ export class FfmpegEngineService {
         return this._inputNumber
     }
     private async recovery() {
-        this.logger.warn(`restart stream ${this.params.name}`, this.prefix, '[restart]')
+        this.logger.warn(`recovery stream ${this.params.name}`, this.prefix, '[recovery]')
         await new Promise(f => setTimeout(f, this.waitBetweenRestart));
         this.analyserPipe.emit('restart', { stream: this.stats.number, uri: this.currentUri })
         this.stats.restartCount++;
@@ -92,6 +94,7 @@ export class FfmpegEngineService {
         let filteredInputs = this.params.inputs.filter(el => el.isActive && !el.isBroken).sort((a, b) => a.priority - b.priority);
         if (filteredInputs.length == 0) {
             this.logger.warn(`no avail input! Cant start streaming`, this.prefix, '[start]');
+            return;
         }
         this.currentUri = filteredInputs[0].uri;
         this._inputNumber = filteredInputs[0].priority;
@@ -104,6 +107,8 @@ export class FfmpegEngineService {
             this.stats.pid = this.stream.pid + 1;
         }
         this.heartbeat();
+        // В этом обновлении - пока отключить. Потом - подумать.
+        // this.rearmTimeout();
 
     }
     /**
@@ -164,6 +169,8 @@ export class FfmpegEngineService {
             // Сделать этот анализ опциональным. Грузит ЦП.
             // this.ffmpegWorkParser(data);
             // this.logger.trace(`stderr: ${data}`, this.prefix);
+            // Пока - отключено.
+            // this.rearmTimeout();
             this.events.emit('log', data.toString())
         });
 
@@ -180,6 +187,17 @@ export class FfmpegEngineService {
             this.events.emit('close', true);
             if (this.params.isActive) this.recovery()
         });
+    }
+    private rearmTimeout() {
+        if (this._timeoutLog) clearTimeout(this._timeoutLog);
+        this._timeoutLog = setTimeout(() => this.timeoutStream, 30000);
+
+    }
+    // Действие, которое происходит тогда, когда ffmpeg слишком долги ничего не выдаёт в лог.
+    private timeoutStream() {
+        this.logger.warn(`time fired!`, this.prefix);
+        this.events.emit('log', `timeout for stream ${this.currentUri}`);
+        this.recovery()
     }
     private paramsParser(params: any[], vars: any[]) {
         let parsedArr = []

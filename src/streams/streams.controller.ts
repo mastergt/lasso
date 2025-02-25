@@ -7,6 +7,7 @@ import { SaveStream, Stream, Ffmpeg, LogStreamInput, LogStream } from './stream.
 import { AuthGuard } from '../auth/auth.guard';
 import { ProfilesService } from '../profiles/profiles.service';
 import { error } from 'console';
+import { OptionsService } from '../options/options.service';
 /**
  * Контроллер для управления потоками. 
  * Задачи:
@@ -21,7 +22,8 @@ export class StreamsController {
     constructor(
         private readonly logger: LoggerService,
         private readonly service: StreamsService,
-        private readonly profileService: ProfilesService
+        private readonly profileService: ProfilesService,
+        private readonly options: OptionsService
     ) { }
     @UseGuards(AuthGuard)
     @Get('edit')
@@ -131,6 +133,9 @@ export class StreamsController {
             })
         }
         await this.service.createStream(stream)
+        // Если опция автостарт - запустить поток.
+        let isAutoStart = await this.options.isAutostartStream();
+        if (isAutoStart) this.service.startStreamButton(stream.number);
         return res.redirect('/');
     }
     @UseGuards(AuthGuard)

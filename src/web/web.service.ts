@@ -38,6 +38,7 @@ export class WebService {
                     frontStream.ffmpeg.pid = onlineStream.stats.pid;
                     frontStream.ffmpeg.restartCount = onlineStream.stats.restartCount;
                     frontStream.ffmpeg.inputNumber = onlineStream.inputNumber;
+                    frontStream.ffmpeg.input = onlineStream.uri;
                 }
                 else {
                     frontStream.ffmpeg.isRunningPretty = 'остановлен';

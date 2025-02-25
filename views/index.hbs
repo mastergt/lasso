@@ -17,9 +17,9 @@
                 <tr>
                     <th scope="col">Номер</th>
                     <th scope="col">Название</th>
-                    <th scope="col">Время старта</th>
+                    <th scope="col">Время последнего старта</th>
                     <th scope="col">Времени прошло</th>
-                    <th scope="col">Текущий № потока</th>
+                    <th scope="col">Текущий входной поток</th>
                     <th scope="col">кол-во рестартов</th>
                     <th scope="col">id процесса ffmpeg</th>
                     <th scope="col">ffmpeg профиль</th>
@@ -37,7 +37,7 @@
                     <td>{{this.name}}</td>
                     <td>{{this.ffmpeg.lastStartTimePretty}}</td>
                     <td>{{this.ffmpeg.lastWorkTimePretty}}</td>
-                    <td>{{this.ffmpeg.inputNumber}}</td>
+                    <td>{{this.ffmpeg.input}}</td>
                     <td>{{this.ffmpeg.restartCount}}</td>
                     <td>{{this.ffmpeg.pid}}</td>
                     <td>{{this.ffmpegProfile}}</td>

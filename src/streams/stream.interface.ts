@@ -40,6 +40,7 @@ export interface Ffmpeg {
     lastStopTime?: number;
     restartCount?: number;
     lastError?: string;
+    input?: string
 }
 export interface SaveStream extends Stream {
     method: 'create' | 'edit';
