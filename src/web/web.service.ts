@@ -38,7 +38,7 @@ export class WebService {
                     frontStream.ffmpeg.pid = onlineStream.stats.pid;
                     frontStream.ffmpeg.restartCount = onlineStream.stats.restartCount;
                     frontStream.ffmpeg.inputNumber = onlineStream.inputNumber;
-                    frontStream.ffmpeg.input = onlineStream.uri;
+                    frontStream.ffmpeg.input = this.inputPrettier(onlineStream.uri);
                 }
                 else {
                     frontStream.ffmpeg.isRunningPretty = 'остановлен';
@@ -66,4 +66,32 @@ export class WebService {
         }
 
     }
+    /**
+     * Тулза, которая "защищает" от слишком длинного URL потока. Подрезает его для более красивой отрисовки на 
+     * главной странице.
+     * @param input 
+     * @returns 
+     */
+    private inputPrettier(input: string): string {
+        this.logger.debug(input.length, this.prefix, '[inputPrettier]');
+
+        if (input.length > 50) {
+            let firstPart: string[] = [];
+            let lastPart: string[] = [];
+
+            let arr = input.split("");
+            for (let i = 0; i < 30; i++) {
+                firstPart.push(arr[i]);
+            }
+            for (let i = input.length - 10; i < input.length; i++) {
+                lastPart.push(arr[i]);
+            }
+            this.logger.trace(firstPart.join(''), this.prefix, '[inputPrettier]')
+            this.logger.trace(lastPart.join(''), this.prefix, '[inputPrettier]')
+            input = firstPart.join('') + '...' + lastPart.join('')
+        }
+        return input
+    }
 }
+
+

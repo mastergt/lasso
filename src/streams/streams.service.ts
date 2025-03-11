@@ -74,6 +74,11 @@ export class StreamsService {
         if (stream) return stream;
     }
     public async stopStream(number: number) {
+        let stream: Stream = await this.findStream(number);
+        if (stream) {
+            stream.isActive = false;
+            await this.updateStream(stream);
+        }
         let index = this.runningStreams.findIndex(r => r.params.number == number);
         if (index == -1) {
             this.logger.warn(`cant find stream number ${number} in active ffmpeg streams`, this.prefix, '[stopStream]');
@@ -81,13 +86,9 @@ export class StreamsService {
         }
         let streamActive = this.runningStreams[index];
         if (streamActive) {
-            await streamActive.stop();
+            this.logger.debug(`stream is active ${streamActive.inputNumber}`, this.prefix, '[stopStream]')
+            if (streamActive.stats.isRunning) await streamActive.stop();
             this.runningStreams.splice(index, 1); // новое. Удаление экземпляра класса после остановки ffmpeg;
-        }
-        let stream: Stream = await this.findStream(number);
-        if (stream) {
-            stream.isActive = false;
-            await this.updateStream(stream);
         }
         return;
     }

@@ -86,7 +86,6 @@ export class FfmpegEngineService {
         }
         if (!this.stats) this.stats = {} as Ffmpeg
         this.stats.number = this.params.number;
-        this.stats.isRunning = true;
         this.stats.lastStartTime = moment().unix();
         this.stream = null;
         this.c = new AbortController();
@@ -171,6 +170,7 @@ export class FfmpegEngineService {
             // this.logger.trace(`stderr: ${data}`, this.prefix);
             // Пока - отключено.
             // this.rearmTimeout();
+            this.stats.isRunning = true;
             this.events.emit('log', data.toString())
         });
 

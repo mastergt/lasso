@@ -19,11 +19,12 @@
                     <th scope="col">Название</th>
                     <th scope="col">Время последнего старта</th>
                     <th scope="col">Времени прошло</th>
-                    <th scope="col">Текущий входной поток</th>
+                    <th scope="col" class="w-75">Текущий входной поток</th>
                     <th scope="col">кол-во рестартов</th>
                     <th scope="col">id процесса ffmpeg</th>
                     <th scope="col">ffmpeg профиль</th>
-                    <th scope="col">статус</th>
+                    <th scope="col">ffmpeg</th>
+                    <th scope="col">активность</th>
                     <th scope="col"></th>
                     <th scope="col"></th>
                     <th scope="col"></th>
@@ -48,6 +49,7 @@
                     <td class="table-danger">не работает</td>
                     {{/if}}
                     {{#if this.isActive}}
+                    <td class="table-success">Активен</td>
                     <td>
                         <form action="/streams/stop" method="POST">
                             <input type="hidden" name="number" value="{{this.number}}">
@@ -55,6 +57,7 @@
                         </form>
                     </td>
                     {{else}}
+                    <td class="table-secondary">Не активен</td>
                     <td>
                         <form action="/streams/start" method="POST">
                             <input type="hidden" name="number" value="{{this.number}}">
