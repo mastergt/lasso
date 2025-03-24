@@ -97,7 +97,9 @@ export class FfmpegEngineService {
         }
         this.currentUri = filteredInputs[0].uri;
         this._inputNumber = filteredInputs[0].priority;
-        this.stream = spawn('ffmpeg', this.paramsParser(this.profile.params, [filteredInputs[0].uri, this.params.output]), {
+        let command = 'ffmpeg';
+        if (this.profile.command) command = this.profile.command;
+        this.stream = spawn(command, this.paramsParser(this.profile.params, [filteredInputs[0].uri, this.params.output]), {
             signal,
             shell: true
         })
