@@ -11,46 +11,49 @@
     <ul id='messages'></ul>
     <div class="container">
         <div class="row">
-            <div class="alert alert-secondary" role="alert">
-                Состояние входных URI стрима: <b>{{this.name}}</b>
+            <div class="col">
+                <div class="alert alert-secondary" role="alert">
+                    Состояние входных URI стрима: <b>{{this.name}}</b>
+                </div>
+                <table class="table">
+                    <thead>
+                        <tr>
+                            <th scope="col">#</th>
+                            <th scope="col">Входной URI</th>
+                            <th scope="col">Состояние источника</th>
+                            <th scope="col"></th>
+                            <th scope="col"></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {{#each inputs}}
+                        <tr class=table-{{this.trclass}}>
+                            <th scope="row">{{this.priority}}</th>
+                            <td>{{this.uri}}</td>
+                            <td>{{this.status}}</td>
+                            {{#if this.buttonDisabled}}
+                            <td><button type="submit" class="btn btn-success btn-sm" disabled>Переключить</button></td>
+                            <td><button type="submit" class="btn btn-success btn-sm" disabled>Запланировать
+                                    переключение</button>
+                            </td>
+                            {{else}}
+                            <form action="/streams/switch" method="POST">
+                                <input type="hidden" name="uri" id="_uriId" value="{{this.uri}}">
+                                <input type="hidden" name="number" id="_numberId" value="{{../number}}">
+                                <input type="hidden" name="name" id="_nameId" value="{{../name}}">
+                                <td><button type="submit" class="btn btn-warning btn-sm">Переключить</button></td>
+                            </form>
+                            <td><button name="shedule" class="btn btn-success btn-sm" data-bs-toggle="modal"
+                                    data-bs-target="#switchModal" value="[{{../number}},{{this.uri}}]">Запланировать
+                                    переключение </button>
+                            </td>
+                            {{/if}}
+                        </tr>
+                        {{/each}}
+                    </tbody>
+                </table>
             </div>
-            <table class="table">
-                <thead>
-                    <tr>
-                        <th scope="col">#</th>
-                        <th scope="col">Входной URI</th>
-                        <th scope="col">Состояние источника</th>
-                        <th scope="col"></th>
-                        <th scope="col"></th>
-                    </tr>
-                </thead>
-                <tbody>
-                    {{#each inputs}}
-                    <tr class=table-{{this.trclass}}>
-                        <th scope="row">{{this.priority}}</th>
-                        <td>{{this.uri}}</td>
-                        <td>{{this.status}}</td>
-                        {{#if this.buttonDisabled}}
-                        <td><button type="submit" class="btn btn-success btn-sm" disabled>Переключить</button></td>
-                        <td><button type="submit" class="btn btn-success btn-sm" disabled>Запланировать
-                                переключение</button>
-                        </td>
-                        {{else}}
-                        <form action="/streams/switch" method="POST">
-                            <input type="hidden" name="uri" id="_uriId" value="{{this.uri}}">
-                            <input type="hidden" name="number" id="_numberId" value="{{../number}}">
-                            <input type="hidden" name="name" id="_nameId" value="{{../name}}">
-                            <td><button type="submit" class="btn btn-warning btn-sm">Переключить</button></td>
-                        </form>
-                        <td><button name="shedule" class="btn btn-success btn-sm" data-bs-toggle="modal"
-                                data-bs-target="#switchModal" value="[{{../number}},{{this.uri}}]">Запланировать
-                                переключение </button>
-                        </td>
-                        {{/if}}
-                    </tr>
-                    {{/each}}
-                </tbody>
-            </table>
+
 
 
             <!-- Modal -->
@@ -84,28 +87,37 @@
                     </div>
                 </div>
             </div>
-
-
         </div>
+
         <div class="row">
-            <div class="alert alert-secondary" role="alert">
-                Запрос логов по потоку: <b>{{this.name}}</b>
+            <div class="col">
+                <div class="alert alert-secondary" role="alert">
+                    Запрос логов по потоку: <b>{{this.name}}</b>
+                </div>
             </div>
 
         </div>
+
         <div class="row">
             <div class="col">
                 <button type="submit" id='stopButton' class="btn btn-danger">Остановить запрос логов</button>
                 <button type="submit" id='startButton' class="btn btn-success">Запустить запрос логов</button>
             </div>
-            <div class="col"></div>
+            <div class="col">
+                <button type="submit" id='restartButton' class="btn btn-warning">Рестарт потока</button>
+            </div>
             <div class="col"></div>
             <div class="col"></div>
         </div>
         <div class="row">
-            <div id="logs" class="window-fixed">
+            <br>
+        </div>
+        <div class="row">
+            <div class="col">
+                <div id="logs" class="window-fixed"></div>
             </div>
         </div>
+    </div>
 
 
     </div>

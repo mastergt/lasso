@@ -12,7 +12,26 @@ $('#startButton').click(function () {
     $('#startButton').hide()
     $('#stopButton').show()
     startReceiveLog()
-})
+});
+
+
+$('#restartButton').click(function () {
+    let number = getUrlParameter('number');
+    let answer = confirm(`рестарт потока ${number}. Уверены?`)
+    if (!answer) return;
+    $.ajax({
+        url: 'restart',
+        type: 'PUT',
+        contentType: 'application/json',
+        data: JSON.stringify({ number: number }),
+        success: function (data) {
+        }
+    });
+    setTimeout(() => {
+        stopReceiveLog()
+        startReceiveLog()
+    }, 3000);
+});
 var socket;
 function startReceiveLog() {
     socket = io();

@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Post, Query, Render, Res, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, Post, Put, Query, Render, Res, UseGuards } from '@nestjs/common';
 import { LoggerService } from '../logger/logger.service';
 import { StreamsService } from './streams.service';
 import e, { Response } from 'express';
@@ -158,6 +158,15 @@ export class StreamsController {
         this.logger.debug(`try to start stream ${number}`, this.prefix);
         await this.service.startStreamButton(number)
         return res.redirect('/')
+    }
+    @UseGuards(AuthGuard)
+    @Put('restart')
+    async streamRestartButton(@Body('number') number: number, @Res() res: Response) {
+        this.logger.debug(`try to REstart stream ${number}`, this.prefix);
+        await this.service.stopStream(number);
+        await this.service.delay(1000);
+        await this.service.startStreamButton(number);
+        return '';
     }
     @UseGuards(AuthGuard)
     @Post('delete/unconfirm')

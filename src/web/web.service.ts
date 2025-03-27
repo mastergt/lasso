@@ -53,6 +53,31 @@ export class WebService {
         })
         return frontStreams;
     }
+    public sorter(streams: FrontStream[], field: string, order: boolean): FrontStream[] {
+        if (field == 'number') {
+            if (order) streams = streams.sort((a, b) => a.number - b.number);
+            else streams = streams.sort((a, b) => b.number - a.number);
+        } else if (field == 'name') {
+            if (order) {
+                streams = streams.sort((a, b) => a[field] as any > b[field] as any ? 1 : b[field] as any > a[field] as any ? -1 : 0)
+            } else {
+                streams = streams.sort((a, b) => a[field] as any > b[field] as any ? -1 : b[field] as any > a[field] as any ? 1 : 0)
+            }
+        } else if (field == 'isActive' || field == 'isRunning') {
+            this.logger.debug(`boolead field`, this.prefix, '[sorter]');
+            if (order) streams = streams.sort((a, b) => (a.ffmpeg[field] === b.ffmpeg[field]) ? 0 : a.ffmpeg[field] ? -1 : 1);
+            else streams = streams.sort((a, b) => (a.ffmpeg[field] === b.ffmpeg[field]) ? 0 : a.ffmpeg[field] ? 1 : -1);
+        } else if (field == 'lastStartTimePretty' || field == 'lastWorkTimePretty') {
+            if (order) streams = streams.sort((a, b) =>
+                a.ffmpeg[field] as any > b.ffmpeg[field] as any ? 1 : b.ffmpeg[field] as any > a.ffmpeg[field] as any ? -1 : 0)
+            else streams = streams.sort((a, b) =>
+                a.ffmpeg[field] as any > b.ffmpeg[field] as any ? -1 : b.ffmpeg[field] as any > a.ffmpeg[field] as any ? 1 : 0)
+        } else if (field == 'restartCount') {
+            if (order) streams = streams.sort((a, b) => a.ffmpeg.restartCount - b.ffmpeg.restartCount);
+            else streams = streams.sort((a, b) => b.ffmpeg.restartCount - a.ffmpeg.restartCount);
+        }
+        return streams;
+    }
     public rewriteConfig(data: Buffer): boolean {
         let isValid = false;
         try {

@@ -15,16 +15,16 @@
         <table class="table">
             <thead>
                 <tr>
-                    <th scope="col">Номер</th>
-                    <th scope="col">Название</th>
-                    <th scope="col">Время последнего старта</th>
-                    <th scope="col">Времени прошло</th>
+                    <th id="thNumberId" scope="col">Номер</th>
+                    <th id="thNameId" scope="col">Название</th>
+                    <th id="thLastStartId" scope="col">Время последнего старта</th>
+                    <th id="thLastWorkId" scope="col">Времени прошло</th>
                     <th scope="col" class="w-75">Текущий входной поток</th>
-                    <th scope="col">кол-во рестартов</th>
+                    <th id="thRestartId" scope="col">кол-во рестартов</th>
                     <th scope="col">id процесса ffmpeg</th>
                     <th scope="col">ffmpeg профиль</th>
-                    <th scope="col">ffmpeg</th>
-                    <th scope="col">активность</th>
+                    <th id="thIsRunId" scope="col">ffmpeg</th>
+                    <th id="thIsActId" scope="col">активность</th>
                     <th scope="col"></th>
                     <th scope="col"></th>
                     <th scope="col"></th>
@@ -92,4 +92,7 @@
         </table>
     </div>
 </main>
+
+<script src='/js/jquery-3.7.1.min.js'></script>
+<script src='/js/index.js'></script>
 {{> footer}}
