@@ -63,19 +63,30 @@ export class WebService {
             } else {
                 streams = streams.sort((a, b) => a[field] as any > b[field] as any ? -1 : b[field] as any > a[field] as any ? 1 : 0)
             }
-        } else if (field == 'isActive' || field == 'isRunning') {
+        } else if (field == 'isRunning') {
             this.logger.debug(`boolead field`, this.prefix, '[sorter]');
             if (order) streams = streams.sort((a, b) => (a.ffmpeg[field] === b.ffmpeg[field]) ? 0 : a.ffmpeg[field] ? -1 : 1);
             else streams = streams.sort((a, b) => (a.ffmpeg[field] === b.ffmpeg[field]) ? 0 : a.ffmpeg[field] ? 1 : -1);
+        } else if (field == 'isActive') {
+            this.logger.debug(`boolead field`, this.prefix, '[sorter]');
+            if (order) streams = streams.sort((a, b) => (a[field] === b[field]) ? 0 : a[field] ? -1 : 1);
+            else streams = streams.sort((a, b) => (a[field] === b[field]) ? 0 : a[field] ? 1 : -1);
         } else if (field == 'lastStartTimePretty' || field == 'lastWorkTimePretty') {
-            if (order) streams = streams.sort((a, b) =>
-                a.ffmpeg[field] as any > b.ffmpeg[field] as any ? 1 : b.ffmpeg[field] as any > a.ffmpeg[field] as any ? -1 : 0)
-            else streams = streams.sort((a, b) =>
-                a.ffmpeg[field] as any > b.ffmpeg[field] as any ? -1 : b.ffmpeg[field] as any > a.ffmpeg[field] as any ? 1 : 0)
+            if (order) streams = streams.sort((a, b) => {
+                if (!a.ffmpeg[field]) a.ffmpeg[field] = '';
+                if (!b.ffmpeg[field]) b.ffmpeg[field] = '';
+                return a.ffmpeg[field] as any > b.ffmpeg[field] as any ? 1 : b.ffmpeg[field] as any > a.ffmpeg[field] as any ? -1 : 0
+            })
+            else streams = streams.sort((a, b) => {
+                if (!a.ffmpeg[field]) a.ffmpeg[field] = '';
+                if (!b.ffmpeg[field]) b.ffmpeg[field] = '';
+                return a.ffmpeg[field] as any > b.ffmpeg[field] as any ? -1 : b.ffmpeg[field] as any > a.ffmpeg[field] as any ? 1 : 0
+            })
         } else if (field == 'restartCount') {
             if (order) streams = streams.sort((a, b) => a.ffmpeg.restartCount - b.ffmpeg.restartCount);
             else streams = streams.sort((a, b) => b.ffmpeg.restartCount - a.ffmpeg.restartCount);
         }
+        console.log(streams);
         return streams;
     }
     public rewriteConfig(data: Buffer): boolean {
