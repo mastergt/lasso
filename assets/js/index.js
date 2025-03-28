@@ -21,6 +21,9 @@ $('#thIsRunId').click(function () {
 $('#thIsActId').click(function () {
     sortField('isActive')
 })
+$('#thFfProfileId').click(function () {
+    sortField('ffmpegProfile')
+})
 
 function sortField(field) {
     let order = getUrlParameter('order');

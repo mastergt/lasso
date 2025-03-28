@@ -57,7 +57,7 @@ export class WebService {
         if (field == 'number') {
             if (order) streams = streams.sort((a, b) => a.number - b.number);
             else streams = streams.sort((a, b) => b.number - a.number);
-        } else if (field == 'name') {
+        } else if (field == 'name' || field == 'ffmpegProfile') {
             if (order) {
                 streams = streams.sort((a, b) => a[field] as any > b[field] as any ? 1 : b[field] as any > a[field] as any ? -1 : 0)
             } else {
