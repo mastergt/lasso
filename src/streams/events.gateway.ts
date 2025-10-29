@@ -58,9 +58,9 @@ export class EventsGateway {
         // this.timers.push(timerObj)
         let unsubscribe;
         let logFunc = (log) => {
-            this.logger.trace(log, this.prefix, '[streamLog]')
-            this.logger.trace(this.connectedClients, this.prefix, '[streamLog]')
-            this.logger.trace(this.connectedClients.indexOf(client.id), this.prefix, '[streamLog]')
+            // this.logger.trace(log, this.prefix, '[streamLog]')
+            // this.logger.trace(this.connectedClients, this.prefix, '[streamLog]')
+            // this.logger.trace(this.connectedClients.indexOf(client.id), this.prefix, '[streamLog]')
             if (this.connectedClients.indexOf(client.id) > -1)
                 client.emit('log', log);
             else unsubscribe();
@@ -76,13 +76,10 @@ export class EventsGateway {
         } else this.logger.warn(`strean number ${number} NOT found`, this.prefix, '[streamLog]')
 
     }
-    private ttt() {
-
-    }
     @SubscribeMessage('streamKeepalive')
     streamLogKeepalive(@MessageBody('number') number: any, @ConnectedSocket() client: Socket): any {
 
-        this.logger.debug(`keepaliveReceived ${number}`, this.prefix)
+        //this.logger.debug(`keepaliveReceived ${number}`, this.prefix)
     }
 
 }

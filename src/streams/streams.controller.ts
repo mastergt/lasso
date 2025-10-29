@@ -84,11 +84,12 @@ export class StreamsController {
         })
         this.logger.warn(logStreamInputs, this.prefix, '[renderLogsPage]')
         for (let el of logStreamInputs) {
+            console.log(el);
             if (!el.isActive) {
                 el.trclass = 'secondary'
                 el.status = 'Выключен'
                 el.buttonDisabled = true;
-                return;
+                continue;
             }
             if (el.isBroken) {
                 el.trclass = 'danger'
@@ -106,6 +107,7 @@ export class StreamsController {
                     el.buttonDisabled = true;
                 }
         }
+        this.logger.trace(logStreamInputs, this.prefix, '[logStreamInputs]')
         return {
             name: stream.name,
             number: stream.number,
