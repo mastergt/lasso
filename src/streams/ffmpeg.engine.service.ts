@@ -1,5 +1,5 @@
 import { spawn } from 'child_process';
-import { Stream, Ffmpeg } from './stream.interface';
+import { Stream, Ffmpeg, FfmpegStreamLog, StreamOptions } from './stream.interface';
 import { LoggerService } from '../logger/logger.service';
 import { EventEmitter } from 'stream';
 import * as moment from 'moment';
@@ -10,7 +10,10 @@ import { clear } from 'console';
 export class FfmpegEngineService {
     private prefix = '[FfmpegEngineService]'
     public stats: Ffmpeg = {
-        restartCount: 0
+        restartCount: 0,
+        frame: 0,
+        errorCount: 0,
+        isAlerted: false
     } as Ffmpeg
     private stream: any;
     private c: any;
@@ -20,12 +23,15 @@ export class FfmpegEngineService {
     private _timeoutLog;
     public readonly events = new EventEmitter();
     public lastlog: string[] = [];
+    private counter: number = 0;
     constructor(
         private readonly logger: LoggerService,
         public readonly params: Stream,
         private readonly profile: Profile,
-        private readonly analyserPipe: EventEmitter // сюда -> льём данные о событиях на потоке. Пока - всё.
+        private readonly analyserPipe: EventEmitter, // сюда -> льём данные о событиях на потоке. Пока - всё.
+        public readonly streamOptions: StreamOptions
     ) {
+
         this.start()
         this.prefix = this.prefix + `[${params.name}]`
         this.events.on('log', log => {
@@ -79,10 +85,15 @@ export class FfmpegEngineService {
     }
     public async start() {
         this.logger.info(`start stream ${this.params.name}`, this.prefix, '[start]')
+        // стартовый "гандикап" - т.е. сначала логи ffmpeg не анализируем. Пусть "прокашляется".
+        this.counter = -50;
+        this.stats.isAlerted = false;
         this.params.isActive = true;
         let isOutputAvail = await this.checkIfOutputAvail(this.params.output);
         if (!isOutputAvail) {
             this.logger.error(`dublicate ffmpeg process for output ${this.params.output}`);
+            // Вот тут бы доработать.... Подумать что делать с существующем процессом.
+            return this.stop();
         }
         if (!this.stats) this.stats = {} as Ffmpeg
         this.stats.number = this.params.number;
@@ -167,6 +178,23 @@ export class FfmpegEngineService {
         });
 
         this.stream.stderr.on("data", data => {
+            this.counter++;
+            // Т.к. на каждый тик - высокая загрузка CPU, то сделать обработку лога черезстрочной. Раз в N строк.
+            if (this.streamOptions.isFfmpegLogParse)
+                if (this.counter == this.streamOptions.ffmpegLogParseInterval) {
+                    this.counter = 0;
+                    let parsedData = this.ffmpegWorkParser(data);
+                    this.logger.trace(parsedData, this.prefix, '[stream.stderr]');
+                    if (!parsedData.isParsed) {
+                        this.stats.errorCount++;
+                        if (this.stats.errorCount >= 2) this.alerter('many errors');
+                    } else {
+                        // this.stats.errorCount = 0;
+                        if (this.stats.frame == parsedData.frame) {
+                            this.alerter(`no increment frames.`);
+                        }
+                    }
+                }
             // Сделать этот анализ опциональным. Грузит ЦП.
             // this.ffmpegWorkParser(data);
             // this.logger.trace(`stderr: ${data}`, this.prefix);
@@ -215,13 +243,29 @@ export class FfmpegEngineService {
         return parsedArr;
     }
 
+
     private ffmpegWorkParser(str: string) {
+        let data: FfmpegStreamLog = { isParsed: false };
         if (!str) return;
         str = String(str);
-        console.log(str)
         let regex = /\s*(frame)=\s*(\d*)\s*(fps)=\s*(\d*)\s*(q)=(\d*\.\d*)\s*(size)=\s*(\d*)(\D*)\s*(time)=(\d\d:\d\d:\d\d).*(bitrate)=(\d*)\D*\d*(\D*)\s(dup)=(\d*)\s(\D*)=(\d*)\s(speed)=\s*(\d*.*)x/;
         let arr = str.match(regex);
-        console.log(arr)
+        if (!arr) return data;
+        if (arr.length == 0) {
+            this.logger.warn(`cant parse ffmpeg log. ${str}`, this.prefix, '[ffmpegWorkParser]');
+            return data
+        } else if (/^frame/.test(arr[1])) {
+            data.isParsed = true;
+            data.frame = Number(arr[2]);
+            data.fps = Number(arr[4]);
+            data.size = Number(arr[8]);
+            data.time = arr[11];
+            data.bitrate = Number(arr[13]);
+            data.dup = Number(arr[16]);
+            data.drop = Number(arr[18]);
+            data.speed = Number(arr[20]);
+            return data;
+        }
     }
     private async delay(ms: number) {
         return new Promise(resolve => setTimeout(resolve, ms));
@@ -236,5 +280,12 @@ export class FfmpegEngineService {
         }
 
         return true;
+    }
+    /**
+     * Срабатывает, если вычислено, что с потоком что-то не так.
+     */
+    private alerter(message: string) {
+        this.logger.warn(`${this.params.name} maybe  need to restart. ${message}`, this.prefix);
+        this.stats.isAlerted = true;
     }
 }

@@ -51,6 +51,7 @@ export class ProcessService {
                 if (code !== 0) {
                     this.logger.info(`grep process exited with code ${code}`, this.prefix);
                 }
+                this.logger.info(` find process by filter result: ${globalData}`, this.prefix, '[collect]')
                 resolve(globalData);
             });
         })

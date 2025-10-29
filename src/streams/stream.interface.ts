@@ -41,6 +41,10 @@ export interface Ffmpeg {
     restartCount?: number;
     lastError?: string;
     input?: string
+    frame?: number
+    errorCount?: number;
+    isAlerted?: boolean;
+    closeEyesCount?: number
 }
 export interface SaveStream extends Stream {
     method: 'create' | 'edit';
@@ -61,4 +65,19 @@ export interface StreamRestartEvent {
 export interface FfprobeResult {
     isSuccess: boolean
     data: string[]
+}
+export interface FfmpegStreamLog {
+    isParsed: boolean;
+    frame?: number;
+    fps?: number;
+    size?: number;
+    time?: string;
+    bitrate?: number;
+    dup?: number;
+    drop?: number;
+    speed?: number;
+}
+export interface StreamOptions {
+    isFfmpegLogParse: boolean;
+    ffmpegLogParseInterval: number;
 }

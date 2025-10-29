@@ -28,4 +28,20 @@ export class OptionsController {
         this.logger.debug(val, this.prefix, '[updateOptAutoStart]');
         await this.service.setIsAutostartStream(val);
     }
+    @Put('isffmpeglogparse')
+    async updateOptFfLogparse(@Body('val') val: boolean) {
+        val = Boolean(val);
+        this.logger.debug(val, this.prefix, '[updateOptFfLogparse]');
+        await this.service.setIsFfmpegLogParse(val);
+    }
+    @Get('options')
+    async getOptions() {
+        return await this.service.getOptions();
+    }
+    @Put('ffmpeglogparseinterval')
+    async ffmpegLogParseIntrerval(@Body('val') val: number) {
+        val = Number(val);
+        this.logger.debug(val, this.prefix, '[ffmpegLogParseIntrerval]');
+        await this.service.setFfmpegLogInterval(val);
+    }
 }

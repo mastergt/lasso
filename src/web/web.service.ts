@@ -37,6 +37,7 @@ export class WebService {
                     frontStream.ffmpeg.lastStartTimePretty = moment.unix(onlineStream.stats.lastStartTime).format('DD-MM-YYYY HH:mm');
                     frontStream.ffmpeg.pid = onlineStream.stats.pid;
                     frontStream.ffmpeg.restartCount = onlineStream.stats.restartCount;
+                    frontStream.ffmpeg.isAlerted = onlineStream.stats.isAlerted;
                     frontStream.ffmpeg.inputNumber = onlineStream.inputNumber;
                     frontStream.ffmpeg.input = this.inputPrettier(onlineStream.uri);
                 }

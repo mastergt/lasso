@@ -1,8 +1,9 @@
 import { forwardRef, Inject, Injectable } from '@nestjs/common';
 import { LoggerService } from '../logger/logger.service';
 import { DbService } from '../db/db.service';
+import { OptionsService } from '../options/options.service';
 import { FfmpegEngineService } from './ffmpeg.engine.service'
-import { Stream, Ffmpeg, FrontStream, StreamInput } from './stream.interface';
+import { Stream, Ffmpeg, FrontStream, StreamInput, StreamOptions } from './stream.interface';
 import * as moment from 'moment';
 import { Profile } from '../profiles/profiles.interface';
 import { AnalyserService } from './analyser.service';
@@ -11,19 +12,51 @@ import { AnalyserService } from './analyser.service';
 
 /**
  * Задача сервиса - читать конфиг, запускать стримы и контролировать их работу.
+ * также тут будем подгружать опции приложения. ВАЖНО!
+ * При изменении опций они не изменятся в самих стримах!
+ * Для этого нужно будет из раздела options инициировать процесс обновления опций.
  */
 @Injectable()
 export class StreamsService {
     private readonly prefix = '[StreamsService]'
+    private streamOptions: StreamOptions = {
+        isFfmpegLogParse: false,
+        ffmpegLogParseInterval: 100
+    }
     private runningStreams: FfmpegEngineService[] = [];
     constructor(
         private readonly logger: LoggerService,
         private readonly db: DbService,
+        private readonly options: OptionsService,
         @Inject(forwardRef(() => AnalyserService))
-        private readonly analyser: AnalyserService
+        private readonly analyser: AnalyserService,
+
     ) {
         this.db.isDbReady.on('yes', () => {
-            this.starter()
+
+            this.db.storage.getData('/settings').then(data => {
+                if (data) if (typeof data.isFfmpegLogParse == 'boolean') {
+                    this.streamOptions.isFfmpegLogParse = data.isFfmpegLogParse
+                    if (data.ffmpegLogParseInterval) if (!isNaN(Number(data.ffmpegLogParseInterval))) if (Number(data.ffmpegLogParseInterval) > 0) {
+                        this.streamOptions.ffmpegLogParseInterval = Number(data.ffmpegLogParseInterval)
+                    }
+                }
+                return;
+            }).then(() => {
+                this.starter()
+            })
+
+        })
+        //Слушаем изменения в конфиге и если они появились - пройти по стримам и актуализировать параметры.
+        // пока там 2 параметра: isFfmpegLogParse, ffmpegLogParseInterval
+        this.options.optionsEvents.on('configUpd', data => {
+            this.logger.warn(data, this.prefix, '[contructror]');
+            let streams = this.findAllOnlineStreams().then(streams => {
+                streams.forEach(stream => {
+                    this.logger.trace(Object.keys(data)[0], this.prefix, '[constructor]');
+                    stream.streamOptions[Object.keys(data)[0]] = data[Object.keys(data)[0]];
+                })
+            })
         })
     }
     public async findAllStreams(): Promise<Stream[]> {
@@ -182,7 +215,7 @@ export class StreamsService {
             return;
         } else {
             if (stream.isActive)
-                this.runningStreams.push(new FfmpegEngineService(this.logger, stream, profileParams, this.analyser.eventPipe))
+                this.runningStreams.push(new FfmpegEngineService(this.logger, stream, profileParams, this.analyser.eventPipe, this.streamOptions))
             else this.logger.info(`${stream.name} is not active`, this.prefix, '[starter]')
         }
     }

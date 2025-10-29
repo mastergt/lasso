@@ -29,8 +29,6 @@
                     <a href="db.json" class="btn btn-success mb-3" download>Скачать копию конфига</a>
                 </div>
             </div>
-
-
         </div>
     </div>
     <hr>
@@ -43,6 +41,21 @@
                 </label>
             </div>
         </div>
+
+    </div>
+    <div class="row">
+        <p>Анализ логов ffmpeg с интервалом(сек):</p>
+        <div class="col-2">
+            <div class="input-group mb-3">
+                <div class="input-group-text">
+                    <input class="form-check-input mt-0" type="checkbox" value="" id="isFfmpegLogParse"
+                        aria-label="Checkbox for following text input">
+                </div>
+                <input type="text" class="form-control" aria-label="Text input with checkbox" id="ffmpegLogInterval">
+                <button class="btn btn-primary" type="button" id="ffmpegLogIntButton" hidden="hidden">сохранить</button>
+            </div>
+        </div>
+
 
     </div>
 </main>

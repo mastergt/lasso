@@ -21,6 +21,7 @@
                     <th id="thLastWorkId" scope="col">Времени прошло</th>
                     <th scope="col" class="w-75">Текущий входной поток</th>
                     <th id="thRestartId" scope="col">кол-во рестартов</th>
+                    <th id="thAlertedId" scope="col">тревога</th>
                     <th scope="col">id процесса ffmpeg</th>
                     <th id="thFfProfileId" scope="col">ffmpeg профиль</th>
                     <th id="thIsRunId" scope="col">ffmpeg</th>
@@ -40,6 +41,11 @@
                     <td>{{this.ffmpeg.lastWorkTimePretty}}</td>
                     <td>{{this.ffmpeg.input}}</td>
                     <td>{{this.ffmpeg.restartCount}}</td>
+                    {{#if this.ffmpeg.isAlerted}}
+                    <td class="table-warning">Тревога</td>
+                    {{else}}
+                    <td class="table-success">нет</td>
+                    {{/if}}
                     <td>{{this.ffmpeg.pid}}</td>
                     <td>{{this.ffmpegProfile}}</td>
 
