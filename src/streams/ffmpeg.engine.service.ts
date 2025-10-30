@@ -187,11 +187,11 @@ export class FfmpegEngineService {
                     this.logger.trace(parsedData, this.prefix, '[stream.stderr]');
                     if (!parsedData.isParsed) {
                         this.stats.errorCount++;
-                        if (this.stats.errorCount >= 2) this.alerter('many errors');
+                        if (this.stats.errorCount >= 2) this.alerter('many errors', data);
                     } else {
                         // this.stats.errorCount = 0;
                         if (this.stats.frame == parsedData.frame) {
-                            this.alerter(`no increment frames.`);
+                            this.alerter(`no increment frames.`, data);
                         }
                     }
                 }
@@ -284,8 +284,9 @@ export class FfmpegEngineService {
     /**
      * Срабатывает, если вычислено, что с потоком что-то не так.
      */
-    private alerter(message: string) {
+    private alerter(message: string, data: string) {
         this.logger.warn(`${this.params.name} maybe  need to restart. ${message}`, this.prefix);
+        this.logger.error(data, this.prefix, '[alerter]');
         this.stats.isAlerted = true;
     }
 }
