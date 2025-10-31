@@ -11,94 +11,98 @@
         <input type="hidden" name="number" value="{{this.number}}">
         <button class="btn btn-success">Добавить поток</button>
     </form>
-    <div class="table-responsive">
-        <table class="table">
-            <thead>
-                <tr>
-                    <th id="thNumberId" scope="col">Номер</th>
-                    <th id="thNameId" scope="col">Название</th>
-                    <th id="thLastStartId" scope="col">Время последнего старта</th>
-                    <th id="thLastWorkId" scope="col">Времени прошло</th>
-                    <th scope="col" class="w-75">Текущий входной поток</th>
-                    <th id="thRestartId" scope="col">кол-во рестартов</th>
-                    <th id="thAlertedId" scope="col">тревога</th>
-                    <th scope="col">id процесса ffmpeg</th>
-                    <th id="thFfProfileId" scope="col">ffmpeg профиль</th>
-                    <th id="thIsRunId" scope="col">ffmpeg</th>
-                    <th id="thIsActId" scope="col">активность</th>
-                    <th scope="col"></th>
-                    <th scope="col"></th>
-                    <th scope="col"></th>
-                    <th scope="col"></th>
-                </tr>
-            </thead>
-            <tbody>
-                {{#each streams}}
-                <tr>
-                    <th scope="row">{{this.number}}</th>
-                    <td>{{this.name}}</td>
-                    <td>{{this.ffmpeg.lastStartTimePretty}}</td>
-                    <td>{{this.ffmpeg.lastWorkTimePretty}}</td>
-                    <td>{{this.ffmpeg.input}}</td>
-                    <td>{{this.ffmpeg.restartCount}}</td>
-                    {{#if this.ffmpeg.isAlerted}}
-                    <td class="table-warning">Тревога</td>
-                    {{else}}
-                    <td class="table-success">нет</td>
-                    {{/if}}
-                    <td>{{this.ffmpeg.pid}}</td>
-                    <td>{{this.ffmpegProfile}}</td>
+    <div class="row">
+        <div class="table-responsive">
+            <table class="table table-bordered table-striped" id="mainTable">
+                <thead>
+                    <tr>
+                        <th id="thNumberId" scope="col">Номер</th>
+                        <th id="thNameId" scope="col">Название</th>
+                        <th id="thLastStartId" scope="col">Время последнего старта</th>
+                        <th id="thLastWorkId" scope="col">Времени прошло</th>
+                        <th scope="col" class="w-75">Текущий входной поток</th>
+                        <th id="thRestartId" scope="col">кол-во рестартов</th>
+                        <th id="thAlertedId" scope="col">тревога</th>
+                        <th scope="col">id процесса ffmpeg</th>
+                        <th id="thFfProfileId" scope="col">ffmpeg профиль</th>
+                        <th id="thIsRunId" scope="col">ffmpeg</th>
+                        <th id="thIsActId" scope="col">активность</th>
+                        <th scope="col"></th>
+                        <th scope="col"></th>
+                        <th scope="col"></th>
+                        <th scope="col"></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {{#each streams}}
+                    <tr>
+                        <th scope="row">{{this.number}}</th>
+                        <td>{{this.name}}</td>
+                        <td>{{this.ffmpeg.lastStartTimePretty}}</td>
+                        <td>{{this.ffmpeg.lastWorkTimePretty}}</td>
+                        <td>{{this.ffmpeg.input}}</td>
+                        <td>{{this.ffmpeg.restartCount}}</td>
+                        {{#if this.ffmpeg.isAlerted}}
+                        <td class="table-warning">Тревога</td>
+                        {{else}}
+                        <td class="table-success">нет</td>
+                        {{/if}}
+                        <td>{{this.ffmpeg.pid}}</td>
+                        <td>{{this.ffmpegProfile}}</td>
 
-                    {{#if this.ffmpeg.isRunning}}
-                    <td class="table-success">работает</td>
-                    {{else}}
-                    <td class="table-danger">не работает</td>
-                    {{/if}}
-                    {{#if this.isActive}}
-                    <td class="table-success">Активен</td>
-                    <td>
-                        <form action="/streams/stop" method="POST">
-                            <input type="hidden" name="number" value="{{this.number}}">
-                            <button class="btn btn-danger">стоп</button>
-                        </form>
-                    </td>
-                    {{else}}
-                    <td class="table-secondary">Не активен</td>
-                    <td>
-                        <form action="/streams/start" method="POST">
-                            <input type="hidden" name="number" value="{{this.number}}">
-                            <button class="btn btn-success">старт</button>
-                        </form>
-                    </td>
-                    {{/if}}
-                    <td>
-                        <form action="/streams/logs" method="GET">
-                            <input type="hidden" name="number" value="{{this.number}}">
-                            <input type="hidden" name="name" value="{{this.name}}">
-                            <button type="submit" class="btn btn-secondary">Инфо</button>
-                        </form>
-                    </td>
-                    <td>
-                        <form action="/streams/edit">
-                            <input type="hidden" name="number" value="{{number}}">
-                            <button type="submit" class="btn btn-primary">Редактировать</button>
-                        </form>
-                    </td>
-                    <td>
-                        <form action="/streams/delete/unconfirm" method="POST">
-                            <input type="hidden" name="number" value="{{this.number}}">
-                            <input type="hidden" name="name" value="{{this.name}}">
-                            <button type="submit" class="btn btn-dark">Удалить</button>
-                        </form>
-                    </td>
+                        {{#if this.ffmpeg.isRunning}}
+                        <td class="table-success">работает</td>
+                        {{else}}
+                        <td class="table-danger">не работает</td>
+                        {{/if}}
+                        {{#if this.isActive}}
+                        <td class="table-success">Активен</td>
+                        <td>
+                            <form action="/streams/stop" method="POST">
+                                <input type="hidden" name="number" value="{{this.number}}">
+                                <button class="btn btn-danger">стоп</button>
+                            </form>
+                        </td>
+                        {{else}}
+                        <td class="table-secondary">Не активен</td>
+                        <td>
+                            <form action="/streams/start" method="POST">
+                                <input type="hidden" name="number" value="{{this.number}}">
+                                <button class="btn btn-success">старт</button>
+                            </form>
+                        </td>
+                        {{/if}}
+                        <td>
+                            <form action="/streams/logs" method="GET">
+                                <input type="hidden" name="number" value="{{this.number}}">
+                                <input type="hidden" name="name" value="{{this.name}}">
+                                <button type="submit" class="btn btn-secondary">Инфо</button>
+                            </form>
+                        </td>
+                        <td>
+                            <form action="/streams/edit">
+                                <input type="hidden" name="number" value="{{number}}">
+                                <button type="submit" class="btn btn-primary">Редактировать</button>
+                            </form>
+                        </td>
+                        <td>
+                            <form action="/streams/delete/unconfirm" method="POST">
+                                <input type="hidden" name="number" value="{{this.number}}">
+                                <input type="hidden" name="name" value="{{this.name}}">
+                                <button type="submit" class="btn btn-dark">Удалить</button>
+                            </form>
+                        </td>
 
-                </tr>
-                {{/each}}
-            </tbody>
-        </table>
+                    </tr>
+                    {{/each}}
+                </tbody>
+            </table>
+        </div>
     </div>
 </main>
-
+<link href="/css/dataTables.bootstrap5.css" rel="stylesheet">
 <script src='/js/jquery-3.7.1.min.js'></script>
+<script src='/js/dataTables.bootstrap5.js'></script>
+<script src='/js/datatables.min.js'></script>
 <script src='/js/index.js'></script>
 {{> footer}}

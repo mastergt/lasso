@@ -1,3 +1,38 @@
+$(document).ready(function () {
+    $('#mainTable').DataTable({
+        //disable sorting on last column
+        "columnDefs": [
+            { "orderable": false, "targets": 5 }
+        ],
+        "pageLength": 15,
+        language: {
+            zeroRecords: "Ничего не найдено",
+            search: "Фильтр:",
+
+            lengthMenu: "Afficher _MENU_ &eacute;l&eacute;ments",
+            info: "Найдено   _END_ из _TOTAL_ элементов",
+            infoEmpty: "Не найдено",
+            infoFiltered: "(Из _MAX_ всех элементов)",
+            infoPostFix: "",
+
+            //customize pagination prev and next buttons: use arrows instead of words
+            'paginate': {
+                'previous': '<span class="fa fa-chevron-left"></span>',
+                'next': '<span class="fa fa-chevron-right"></span>'
+            },
+            //customize number of elements to be displayed
+            "lengthMenu": 'Показывать <select class="form-control input-sm">' +
+                '<option value="15">15</option>' +
+                '<option value="30">30</option>' +
+                '<option value="45">45</option>' +
+                '<option value="50">50</option>' +
+                '<option value="100">100</option>' +
+                '<option value="-1">All</option>' +
+                '</select> строк'
+        }
+    })
+});
+
 
 $('#thNumberId').click(function () {
     sortField('number')
