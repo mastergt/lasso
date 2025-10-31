@@ -18,7 +18,8 @@ import { OptionsModule } from '../options/options.module';
     ],
     controllers: [StreamsController],
     exports: [
-        StreamsService
+        StreamsService,
+        AnalyserService
     ]
 })
 export class StreamsModule { }

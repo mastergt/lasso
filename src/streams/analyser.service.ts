@@ -32,7 +32,7 @@ export class AnalyserService {
         private readonly service: StreamsService
     ) {
         this.eventListener();
-        this.sheduler()
+        // this.sheduler()
         // this.checkUri('http://95.174.96.23:7001/iptv/orig/channel/2x2_dev')
         // this.checkUri('udp://233.233.25.2')
     }
@@ -103,15 +103,15 @@ export class AnalyserService {
      * Скорее всего тут будет иметь смысл брать из памяти информацию о текущем потоке, если он запущен и НЕ проверять URI
      * который и так работает.
      */
-    private sheduler() {
-        sheduler.scheduleJob('*/1 * * * *', async () => {
-            this.logger.info(`start check inputs`, this.prefix);
-            let streams: Stream[] = await this.service.findAllStreams();
-            for (let stream of streams) {
-                this.checkStream(stream);
-            }
-        });
-    }
+    // private sheduler() {
+    //     sheduler.scheduleJob('*/1 * * * *', async () => {
+    //         this.logger.info(`start check inputs`, this.prefix);
+    //         let streams: Stream[] = await this.service.findAllStreams();
+    //         for (let stream of streams) {
+    //             this.checkStream(stream);
+    //         }
+    //     });
+    // }
     private async checkUri(uri: string): Promise<FfprobeResult> {
         return new Promise(resolve => {
             let obj = new FfprobeEngineService(this.logger, uri);
@@ -121,7 +121,7 @@ export class AnalyserService {
             })
         })
     }
-    private async checkStream(stream: Stream) {
+    public async checkStream(stream: Stream) {
         let onlineStreams = await this.service.findAllOnlineStreams()
         let onlineStream = onlineStreams.find(str => str.params.number == stream.number);
         for (let input of stream.inputs) {

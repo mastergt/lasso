@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { LoggerService } from '../logger/logger.service';
 import { DbService } from '../db/db.service';
 import { EventEmitter } from 'stream';
+import { RefreshStreams } from './options.interface';
 
 @Injectable()
 export class OptionsService {
@@ -46,12 +47,33 @@ export class OptionsService {
 
     }
     public async getOptions() {
+        return await this.getAllSettings();
+    }
+    public async getCheckInputSettings() {
+        let settings = await this.getAllSettings();
+        if (settings) if (settings.refreshStreams) return settings.refreshStreams;
+        else {
+            this.logger.warn(`cant find refreshStreams settings in config`, this.prefix, 'getResheshInputSettings');
+            return {}
+        }
+    }
+    public async setCheckInputSettings(data: RefreshStreams) {
+        try {
+            await this.db.storage.push('/settings/refreshStreams', data);
+            this.optionsEvents.emit('inputCheckFfprobe', data);
+        } catch (error) {
+            this.logger.error(error, this.prefix, '[setCheckInputSettings]')
+        }
+
+    }
+    private async getAllSettings() {
         try {
             let res = await this.db.storage.getData('/settings');
             return res;
         } catch (error) {
-            this.logger.error(error, this.prefix, '[getOptions]')
+            this.logger.error(error, this.prefix, '[getAllSettings]')
             return null;
         }
+
     }
 }

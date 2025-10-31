@@ -1,7 +1,8 @@
-import { Body, Controller, Get, Put, Query, Render, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, Put, Query, Render, UseGuards } from '@nestjs/common';
 import { LoggerService } from '../logger/logger.service';
 import { AuthGuard } from '../auth/auth.guard';
 import { OptionsService } from './options.service';
+import { RefreshStreams } from './options.interface';
 
 @Controller('options')
 export class OptionsController {
@@ -43,5 +44,21 @@ export class OptionsController {
         val = Number(val);
         this.logger.debug(val, this.prefix, '[ffmpegLogParseIntrerval]');
         await this.service.setFfmpegLogInterval(val);
+    }
+
+
+    @Get('inputrefresh')
+    async getInputIntervalSettings(): Promise<RefreshStreams> {
+        return await this.service.getCheckInputSettings();
+    }
+    @Put('inputrefresh')
+    async updateInputIntervalSettings(@Body() data: RefreshStreams) {
+        this.logger.debug(data, this.prefix, '[updateInputIntervalSettings]');
+        if (!data) {
+            this.logger.error(`no data received`, this.prefix, '[updateInputIntervalSettings]');
+            throw new BadRequestException(`no data received`);
+        }
+        this.logger.trace(data, this.prefix, '[inputrefresh]');
+        await this.service.setCheckInputSettings(data);
     }
 }

@@ -43,20 +43,34 @@
         </div>
 
     </div>
+    <hr>
     <div class="row">
-        <p>Анализ логов ffmpeg с интервалом(сек):</p>
+        <p>Анализ логов ffmpeg с интервалом(строк):</p>
         <div class="col-2">
             <div class="input-group mb-3">
                 <div class="input-group-text">
                     <input class="form-check-input mt-0" type="checkbox" value="" id="isFfmpegLogParse"
                         aria-label="Checkbox for following text input">
                 </div>
-                <input type="text" class="form-control" aria-label="Text input with checkbox" id="ffmpegLogInterval">
+                <input type="number" class="form-control" aria-label="Text input with checkbox" id="ffmpegLogInterval">
                 <button class="btn btn-primary" type="button" id="ffmpegLogIntButton" hidden="hidden">сохранить</button>
             </div>
         </div>
-
-
+    </div>
+    <hr>
+    <div class="row">
+        <p>Проверка неиспользуемых(резервных) потоков (inputs). Раз в N минут:</p>
+        <div class="col-2">
+            <div class="input-group mb-3">
+                <div class="input-group-text">
+                    <input class="form-check-input mt-0" type="checkbox" value="" id="isFfprobeCheck"
+                        aria-label="Checkbox for following text input">
+                </div>
+                <input type="number" class="form-control" aria-label="Text input with checkbox"
+                    id="ffprobeCheckInterval">
+                <button class="btn btn-primary" type="button" id="ffprobeCheckButton" hidden="hidden">сохранить</button>
+            </div>
+        </div>
     </div>
 </main>
 {{> footer}}

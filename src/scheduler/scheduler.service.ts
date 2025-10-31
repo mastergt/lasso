@@ -4,50 +4,64 @@ import { LoggerService } from '../logger/logger.service';
 import { StreamsService } from '../streams/streams.service';
 import * as moment from 'moment';
 import { DbService } from '../db/db.service';
+import { OptionsService } from '../options/options.service';
+import { AnalyserService } from '../streams/analyser.service';
 
 @Injectable()
 export class SchedulerService {
     private readonly prefix = '[ShedulerService]';
-    private periodicInterval: number = 1;
+    private job;
     constructor(
         private readonly logger: LoggerService,
         private readonly service: StreamsService,
-        private readonly db: DbService
+        private readonly db: DbService,
+        private readonly optionsService: OptionsService,
+        private readonly analyzeService: AnalyserService
     ) {
         this.db.isDbReady.on('yes', () => {
             this.start()
         })
+        this.optionsService.optionsEvents.on('inputCheckFfprobe', async data => {
+            if (!data) {
+                this.logger.error(`no data received in event inputCheckFfprobe`, this.prefix, '[constructor]');
+            }
+            if (!data.enabled) {
+                this.logger.info(`ffprobe sheduler DISABLED`, this.prefix, '[constructor]')
+                if (this.job) {
+                    this.logger.debug(`job shutdown`, this.prefix, '[constructor]')
+                    this.job.cancel();
+                }
+
+            } else {
+                if (data.interval > 0) {
+                    if (this.job) this.job.cancel();
+                    this.job = await this.startScheduler(data.interval);
+                    this.logger.info(`ffprobe sheduler ENABLED`, this.prefix, '[constructor]')
+                }
+                else if (this.job) {
+                    this.logger.debug(`job shutdown`, this.prefix, '[constructor]')
+                    this.job.cancel();
+                }
+            }
+        })
     }
     private async start() {
-        let settings = await this.db.storage.getData('/settings');
-        if (settings) if (settings.refreshStreams) if (settings.refreshStreams.enabled && !isNaN(Number(settings.refreshStreams.interval))) {
-            this.periodicInterval = Number(settings.refreshStreams.interval)
+        let interval = await this.getScheduleInterval();
+        if (interval > 0) {
+            this.job = await this.startScheduler(interval)
+            this.logger.info(`start scheduler service`, this.prefix, '[start]')
+        } else {
+            this.logger.warn(`ffprobe sheduler is off`, this.prefix, '[start]')
         }
-        this.logger.trace(settings, this.prefix);
-        this.logger.info(`start scheduler service`, this.prefix, '[start]')
-        sheduler.scheduleJob(`*/${this.periodicInterval} * * * *`, async () => {
+
+    }
+    private async startScheduler(interval: number) {
+        this.logger.info(`start ffprobe check inputs scheduler. interval ${interval}`, this.prefix, '[startScheduler]');
+        return sheduler.scheduleJob(`*/${interval} * * * *`, async () => {
             this.logger.info(`start`, this.prefix);
             let streams = await this.service.findAllStreams();
-            let now = moment().unix();
             for (let stream of streams) {
-                for (let input of stream.inputs) {
-                    if (input.scheduled) {
-                        this.logger.trace(input, this.prefix, '[start]');
-                        let time = input.scheduled.at;
-                        let arr = time.split(':');
-                        if (arr.length != 2) {
-                            this.logger.error(`incorrect schedule time format ${time}`, this.prefix);
-                            return;
-                        }
-                        let scheduledTime = moment({ hour: Number(arr[0]), minute: Number(arr[1]) }).unix();
-                        if (now >= scheduledTime && now - scheduledTime < 300) {
-                            this.logger.warn(`EXECUTE SCHEDULER`);
-                            this.executeTask(stream.number, input.uri);
-                            delete input.scheduled;
-                        }
-
-                    }
-                }
+                this.analyzeService.checkStream(stream);
             }
         });
     }
@@ -57,5 +71,13 @@ export class SchedulerService {
         let restartRes: boolean = false;
         if (switchRes) restartRes = await this.service.restartRunningStream(number);
         this.logger.info(`execute scheduled task for stream:${number}, uri: ${uri} finished. ${restartRes}`, this.prefix, '[executeTask]')
+    }
+    private async getScheduleInterval() {
+        let interval = 0;
+        let settings = await this.db.storage.getData('/settings');
+        if (settings) if (settings.refreshStreams) if (settings.refreshStreams.enabled && !isNaN(Number(settings.refreshStreams.interval))) {
+            interval = Number(settings.refreshStreams.interval);
+        }
+        return interval;
     }
 }
