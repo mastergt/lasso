@@ -14,12 +14,21 @@ import { DbService } from '../db/db.service';
 import { ConfigService } from '../config/config.service';
 import { defaults, HttpSettings, validateHttp } from './http-settings';
 import { TsChannel } from './ts-channel';
+import { RustHttp } from './rust-http';
 
 @Injectable()
 export class HttpStreamer {
   private readonly channels = new Map<number, TsChannel>();
   private readonly log = new Logger(HttpStreamer.name);
   private server?: Server;
+  private rust?: RustHttp;
+  private staging?: RustHttp;
+  private retry?: NodeJS.Timeout;
+  private closing = false;
+  private readonly useRust: boolean;
+  private get running() {
+    return !!(this.server || this.rust);
+  }
   private active = defaults;
   private networks = validateHttp(defaults);
   private started = 0;
@@ -28,7 +37,9 @@ export class HttpStreamer {
   constructor(
     private readonly db: DbService,
     private readonly config: ConfigService,
-  ) {}
+  ) {
+    this.useRust = config.get('httpEngine') === 'rust';
+  }
 
   async onApplicationBootstrap() {
     await this.reload();
@@ -36,6 +47,8 @@ export class HttpStreamer {
     this.timer.unref();
   }
   onModuleDestroy() {
+    this.closing = true;
+    this.staging?.close();
     clearInterval(this.timer);
     this.stop();
     this.channels.clear();
@@ -68,49 +81,66 @@ export class HttpStreamer {
     channel.name = name;
     channel.reset();
     this.channels.set(id, channel);
+    if (this.useRust) {
+      this.rust?.open(id, name, path);
+      this.staging?.open(id, name, path);
+      return {
+        write: (data: Buffer) => this.rust?.write(id, data),
+        reset: () => this.rust?.reset(id),
+      };
+    }
     return channel;
   }
   remove(id: number) {
+    this.rust?.remove(id);
+    this.staging?.remove(id);
     this.channels.get(id)?.close();
     this.channels.delete(id);
   }
   async endpoint() {
-    const { host, port } = this.server ? this.active : await this.saved();
-    return { host, port, started: !!this.server };
+    const { host, port } = this.running ? this.active : await this.saved();
+    return { host, port, started: this.running };
   }
   live(id: number) {
     const ch = this.channels.get(id);
+    const report = this.rust?.reports.get(id);
     return {
       path: ch?.path,
-      receiving: !!ch?.receiving,
-      clients: ch?.clients.size ?? 0,
-      started: !!this.server,
+      receiving: report?.receiving ?? !!ch?.receiving,
+      clients: report?.clients.length ?? ch?.clients.size ?? 0,
+      started: this.running,
       host: this.active.host,
       port: this.active.port,
     };
   }
   metrics(id: number) {
     const ch = this.channels.get(id);
-    if (!ch || !this.server) return;
+    if (!ch || !this.running) return;
+    const report = this.rust?.reports.get(id);
+    const clients = report?.clients ?? Array.from(ch.clients);
     return {
-      clients: ch.clients.size,
-      input: ch.mbps.toFixed(2),
-      output: Array.from(ch.clients)
-        .reduce((n, c) => n + c.mbps, 0)
-        .toFixed(2),
+      clients: clients.length,
+      input: (report?.mbps ?? ch.mbps).toFixed(2),
+      output: clients.reduce((n, c) => n + c.mbps, 0).toFixed(2),
     };
   }
   private stop() {
+    clearTimeout(this.retry);
+    this.retry = undefined;
+    const exited = this.rust?.close();
+    this.rust = undefined;
     this.server?.close();
     this.server?.closeAllConnections();
     this.server = undefined;
     this.started = 0;
     for (const channel of this.channels.values()) channel.close();
+    return exited;
   }
   private allowed(ip: string) {
     return !this.active.access.enabled || this.networks.check(ip);
   }
   private tick() {
+    if (this.useRust) return this.rust?.tick();
     const now = Date.now();
     let total = 0;
     for (const channel of this.channels.values()) {
@@ -170,8 +200,73 @@ export class HttpStreamer {
       throw new BadRequestException('Порт занят административным интерфейсом');
     return networks;
   }
+  private recover() {
+    if (this.closing || this.retry || this.rust) return;
+    this.error = 'lasso-http недоступен. Повторный запуск через 3 с.';
+    this.log.warn(this.error);
+    const timer = (this.retry = setTimeout(() => {
+      void this.db.mutations.run(async () => {
+        if (this.retry !== timer || this.closing) return;
+        this.retry = undefined;
+        try {
+          await this.apply(this.active);
+        } catch {
+          this.recover();
+        }
+      });
+    }, 3000));
+    timer.unref();
+  }
+  private async applyRust(s: HttpSettings, save?: () => Promise<void>) {
+    if (!s.enabled) {
+      await save?.();
+      this.stop();
+    } else if (
+      this.rust &&
+      this.active.host === s.host &&
+      this.active.port === s.port
+    ) {
+      await save?.();
+      this.active = s;
+      try {
+        await this.rust.configure(s);
+      } catch {
+        throw new ConflictException(
+          'Не удалось применить настройки lasso-http',
+        );
+      }
+    } else {
+      const next = new RustHttp(() => {
+        if (this.rust !== next) return;
+        this.rust = undefined;
+        this.started = 0;
+        this.recover();
+      });
+      try {
+        await next.bind(s);
+        if (this.closing) throw new Error();
+        await save?.();
+        if (this.closing) throw new Error();
+        this.staging = next;
+        for (const [id, ch] of this.channels) next.open(id, ch.name, ch.path);
+        await next.configure(s);
+      } catch (error) {
+        next.close();
+        this.error = `Не удалось открыть ${s.host}:${s.port}. Проверьте lasso-http, адрес и порт.`;
+        throw new ConflictException(this.error, { cause: error });
+      } finally {
+        this.staging = undefined;
+      }
+      this.stop();
+      this.rust = next;
+      this.started = Date.now();
+    }
+    this.active = s;
+    this.error = '';
+  }
   private async apply(s: HttpSettings, save?: () => Promise<void>) {
     const networks = this.check(s);
+    if (this.useRust) return this.applyRust(s, save);
     if (
       s.enabled &&
       (!this.server ||
@@ -233,7 +328,7 @@ export class HttpStreamer {
           // Применяем лимиты и ACL сразу, смена адреса — по подтверждению.
           const { host, port } = this.active;
           await this.apply(
-            { ...settings, host, port, enabled: !!this.server },
+            { ...settings, host, port, enabled: this.running || !!this.retry },
             save,
           );
           return;
@@ -244,13 +339,13 @@ export class HttpStreamer {
         if (!saved.enabled)
           throw new BadRequestException('Сначала включите HTTP-вещание');
         if (
-          this.server &&
+          this.running &&
           this.active.host === saved.host &&
           this.active.port === saved.port
         )
-          this.stop();
+          await this.stop();
         await this.apply(saved);
-      } else if (action === 'stop') this.stop();
+      } else if (action === 'stop') await this.stop();
       else throw new BadRequestException();
     });
   }
@@ -259,27 +354,34 @@ export class HttpStreamer {
     const { host, port } = this.active;
     return {
       settings,
+      engine: this.useRust ? 'Rust' : 'Node.js',
+      droppedBytes: this.rust?.dropped ?? 0,
       host,
       port,
       started: this.started,
       error: this.error,
       pending:
-        settings.enabled !== !!this.server ||
+        settings.enabled !== this.running ||
         (settings.enabled &&
           (host !== settings.host || port !== settings.port)),
-      channels: Array.from(this.channels, ([number, ch]) => ({
-        number,
-        path: ch.path,
-        name: ch.name,
-        bytes: ch.bytes,
-        mbps: ch.mbps,
-        clients: Array.from(ch.clients, ({ ip, since, bytes, mbps }) => ({
-          ip,
-          since,
-          bytes,
-          mbps,
-        })),
-      })),
+      channels: Array.from(this.channels, ([number, ch]) => {
+        const report = this.rust?.reports.get(number);
+        return {
+          number,
+          path: ch.path,
+          name: ch.name,
+          bytes: report?.bytes ?? ch.bytes,
+          mbps: report?.mbps ?? ch.mbps,
+          clients:
+            report?.clients ??
+            Array.from(ch.clients, ({ ip, since, bytes, mbps }) => ({
+              ip,
+              since,
+              bytes,
+              mbps,
+            })),
+        };
+      }),
     };
   }
 }
