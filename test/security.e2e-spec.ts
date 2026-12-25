@@ -48,6 +48,8 @@ import { LoggerService } from '../src/logger/logger.service';
 import { EventsService } from '../src/events/events.service';
 import { StreamsService } from '../src/streams/streams.service';
 import { StreamsController } from '../src/streams/streams.controller';
+import { MediaMonitor, QualityController } from '../src/streams/media-monitor';
+import { QualityHistory } from '../src/streams/quality-history';
 import { EventsGateway } from '../src/streams/events.gateway';
 import { ProfilesModule } from '../src/profiles/profiles.module';
 import { OptionsController } from '../src/options/options.controller';
@@ -126,11 +128,14 @@ describe('HTTP and WebSocket security with real AuthModule/JWT', () => {
         WebController,
         OptionsController,
         StreamsController,
+        QualityController,
         JournalController,
         HttpStreamerController,
       ],
       providers: [
         journal.provider,
+        QualityHistory,
+        MediaMonitor,
         HttpStreamer,
         { provide: EventsService, useValue: { eventPipe: new EventEmitter() } },
         { provide: OptionsService, useValue: options },
@@ -433,6 +438,9 @@ describe('HTTP and WebSocket security with real AuthModule/JWT', () => {
       const get = (path: string) =>
         request(server).get(path).set('Cookie', cookie);
       const logs = await get('/streams/logs?number=1').expect(200);
+      await get('/streams/1/quality').expect(200);
+      await get('/streams/invalid/quality').expect(400);
+      await request(server).get('/streams/1/quality').expect(401);
       expect(logs.text.includes('restartButton')).toBe(operator);
       expect(logs.text).not.toContain('switchModal');
       expect(logs.text).not.toContain('example.invalid/primary');

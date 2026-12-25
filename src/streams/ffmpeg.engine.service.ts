@@ -8,6 +8,7 @@ import { Profile } from '../profiles/profiles.interface';
 import { MediaPolicy } from './media-policy';
 import { ProcessService } from './process.engine.service';
 import type { HttpStreamer } from './http-streamer';
+import type { MediaMonitor } from './media-monitor';
 import { livePath } from './http-settings';
 import { FfmpegStats, Stream, StreamOptions } from './stream.interface';
 
@@ -52,6 +53,7 @@ export class FfmpegEngineService {
     private readonly mediaPolicy: MediaPolicy = new MediaPolicy(),
     private readonly outputs = new Set<string>(),
     private readonly http?: HttpStreamer,
+    private readonly monitor?: MediaMonitor,
   ) {
     this.logPipe.on('log', (log) => {
       if (this.lastlog.length >= 100) this.lastlog.shift();
@@ -371,8 +373,11 @@ export class FfmpegEngineService {
     const channel =
       media &&
       this.http?.open(this.number, this.config.name, this.httpOutputPath);
+    const tap = this.monitor?.open(this.number, media ? undefined : output);
     const readMedia = (data: Buffer) => {
-      if (current()) channel?.write(data);
+      if (!current()) return;
+      channel?.write(data);
+      tap?.write(data);
     };
     const mediaError = () => {
       if (current()) this.logger.warn('Ошибка канала MPEG-TS', this.prefix);
@@ -405,6 +410,7 @@ export class FfmpegEngineService {
       pipe?.off('data', readProgress);
       media?.off('data', readMedia);
       media?.off('error', mediaError);
+      tap?.close();
       channel?.reset();
       pipe?.off('error', pipeError);
       child.off('error', onError);

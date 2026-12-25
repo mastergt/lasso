@@ -1,4 +1,6 @@
 import { Module } from '@nestjs/common';
+import { MediaMonitor, QualityController } from './media-monitor';
+import { QualityHistory } from './quality-history';
 import { HttpStreamer } from './http-streamer';
 import { HttpStreamerController } from './http-streamer.controller';
 import { StreamsService } from './streams.service';
@@ -12,13 +14,20 @@ import { CommandJournal, JournalController } from './command-journal';
 @Module({
   imports: [ProfilesModule, OptionsModule],
   providers: [
+    QualityHistory,
+    MediaMonitor,
     StreamsService,
     EventsGateway,
     AnalyserService,
     CommandJournal,
     HttpStreamer,
   ],
-  controllers: [StreamsController, JournalController, HttpStreamerController],
+  controllers: [
+    StreamsController,
+    JournalController,
+    HttpStreamerController,
+    QualityController,
+  ],
   exports: [StreamsService, AnalyserService, CommandJournal],
 })
 export class StreamsModule {}

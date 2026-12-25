@@ -22,6 +22,7 @@ import { EventsService } from '../events/events.service';
 import { normalizeStreamNumber } from './stream-number';
 import { MediaPolicy } from './media-policy';
 import { HttpStreamer } from './http-streamer';
+import { MediaMonitor } from './media-monitor';
 import { livePath, validatePaths } from './http-settings';
 
 @Injectable()
@@ -46,6 +47,7 @@ export class StreamsService {
     private readonly eventService: EventsService,
     @Optional() private readonly mediaPolicy: MediaPolicy = new MediaPolicy(),
     @Optional() private readonly http?: HttpStreamer,
+    @Optional() private readonly monitor?: MediaMonitor,
   ) {
     this.db.isDbReady.once('yes', this.ready);
     this.eventService.eventPipe.on('configUpd', this.configure);
@@ -500,6 +502,7 @@ export class StreamsService {
             this.mediaPolicy,
             this.outputs,
             this.http,
+            this.monitor,
           ),
         );
       else

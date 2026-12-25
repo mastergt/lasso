@@ -17,6 +17,44 @@
             <div class="col">
                 {{> outputs}}
                 <div id="outputError" class="text-danger" hidden>Не удалось обновить состояние выходов. Показаны последние данные.</div>
+                <section id="quality" data-channel="{{number}}" class="card mt-4">
+                    <div class="card-header d-flex justify-content-between align-items-center">
+                        <h2 class="h5 mb-0">Качество MPEG-TS</h2>
+                        <span id="qualityState" role="status">Ожидание данных…</span>
+                    </div>
+                    <div class="card-body" id="qualityBody" hidden>
+                        <p id="qualitySource" class="text-muted"></p>
+                        <div id="qualityLive" hidden>
+                            <div class="metrics">
+                                <div><span>Мбит/с</span><strong id="qualityRate"></strong></div>
+                                <div><span>Ошибки CC</span><strong id="qualityCC"></strong></div>
+                                <div><span>Ошибки TEI</span><strong id="qualityTEI"></strong></div>
+                                <div><span>Ошибки PES</span><strong id="qualityPES"></strong></div>
+                            </div>
+                            <p id="qualityFlags"></p>
+                            <p id="qualityErrors" class="text-muted"></p>
+                            <details>
+                                <summary>Состав потока и битрейт по PID</summary>
+                                <table class="table mt-3">
+                                    <thead><tr><th>PID</th><th>Тип</th><th>Кодек</th><th>Кбит/с</th><th>CC</th></tr></thead>
+                                    <tbody id="qualityPids"></tbody>
+                                </table>
+                            </details>
+                        </div>
+                        <div class="toolbar mt-3">
+                            <label for="qualityPeriod" class="mb-0">История битрейта</label>
+                            <select class="form-select w-auto" id="qualityPeriod">
+                                <option value="1">5 минут</option><option value="10">24 часа</option><option value="60">30 дней</option>
+                            </select>
+                        </div>
+                        <svg viewBox="0 0 720 86" width="100%" role="img" aria-label="Битрейт по времени">
+                            <path id="qualityLine" fill="none" stroke="var(--accent)" stroke-width="2"/>
+                            <path id="qualityMarks" stroke="var(--red)" stroke-width="2"/>
+                        </svg>
+                        <p class="text-muted" id="qualityRange"></p>
+                        <details><summary>Изменения состояния</summary><ul id="qualityEvents" class="mt-2 mb-0"></ul></details>
+                    </div>
+                </section>
                 <h2 class="h5 mt-4 mb-3">Источники</h2>
                 <table class="table sources">
                     <thead>
@@ -121,4 +159,5 @@
 <script src='/js/jquery-3.7.1.min.js'></script>
 <script src='/js/streamlogs.js'></script>
 <script src='/js/outputs.js'></script>
+<script src='/js/quality.js'></script>
 {{> footer}}
