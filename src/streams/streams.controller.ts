@@ -26,6 +26,7 @@ import { redact, redactText } from '../logger/redact';
 import { ProfilesService } from '../profiles/profiles.service';
 import { OptionsService } from '../options/options.service';
 import { checkbox } from '../db/configuration';
+import { livePath } from './http-settings';
 import { normalizeStreamNumber } from './stream-number';
 import { outcomes, utcTime } from './switch-time';
 /**
@@ -46,6 +47,22 @@ export class StreamsController {
     private readonly options: OptionsService,
     private readonly journal: CommandJournal,
   ) {}
+  private async outputForm(
+    stream?: Pick<Stream, 'number' | 'output' | 'disabledOutput'>,
+  ) {
+    const endpoint = await this.service.httpEndpoint();
+    const live = stream && this.service.liveHttp(stream.number);
+    return {
+      endpoint,
+      clients: live?.clients ?? 0,
+      udpEnabled: !stream || !!stream.output,
+      destination: stream?.output || stream?.disabledOutput,
+      running:
+        stream &&
+        Number.isSafeInteger(stream.number) &&
+        !!this.service.findRunningStream(stream.number)?.stats.processAlive,
+    };
+  }
   @UseGuards(AuthGuard)
   @Get('edit')
   async startEditStream(@Query('number') number: number, @Res() res: Response) {
@@ -60,6 +77,7 @@ export class StreamsController {
     this.logger.trace(stream, this.prefix, '[startEditStream]');
     const profiles = await this.profileService.getProfileNames();
     return res.render('stream/form', {
+      ...(await this.outputForm(stream)),
       isCreate: false,
       stream: stream,
       profiles: profiles,
@@ -75,6 +93,7 @@ export class StreamsController {
     );
     const profiles = await this.profileService.getProfileNames();
     return res.render('stream/form', {
+      ...(await this.outputForm()),
       isCreate: true,
       isNotSelected: true,
       stream: {},
@@ -96,6 +115,7 @@ export class StreamsController {
     const validation = this.service.validateStream(stream);
     if (!validation.isValid) {
       return res.status(400).render('stream/form', {
+        ...(await this.outputForm(stream)),
         isCreate: false,
         stream,
         profiles: await this.profileService.getProfileNames(),
@@ -156,16 +176,66 @@ export class StreamsController {
       }
     }
     const admin = req.auth?.role === 'admin';
-    const output = onlineStream?.outputUri ?? stream.output;
     if (!admin)
       for (const input of logStreamInputs) input.uri = redactText(input.uri);
     this.logger.trace(logStreamInputs, this.prefix, '[logStreamInputs]');
     return {
       name: stream.name,
-      number: stream.number,
-      output: admin ? output : redactText(output),
+      ...this.outputInfo(stream, req),
       inputs: logStreamInputs,
     };
+  }
+  private outputInfo(stream: Stream, req: AuthenticatedRequest) {
+    const engine = this.service.findRunningStream(stream.number);
+    const alive = !!engine?.stats.processAlive;
+    const savedPath = stream.httpEnabled ? livePath(stream) : undefined;
+    const path = alive ? engine.httpOutputPath : savedPath;
+    const output = alive ? engine.outputUri : stream.output;
+    const live = this.service.liveHttp(stream.number);
+    const visible = (uri: string) =>
+      req.auth.role === 'admin' ? uri : redactText(uri);
+    const address = live?.started
+      ? `http://${live.host === '0.0.0.0' ? req.hostname : live.host}:${live.port}`
+      : '';
+    const registered = live?.started && live.path === path;
+    return {
+      number: stream.number,
+      alive,
+      state: engine?.stats.status || (alive ? 'Процесс запущен' : 'Остановлен'),
+      pending: alive && (path !== savedPath || output !== stream.output),
+      output: output ? visible(output) : '',
+      protocol: output?.split(':')[0].toUpperCase(),
+      httpUrl: path
+        ? address
+          ? visible(address + path)
+          : req.auth.role === 'admin'
+            ? path
+            : '[REDACTED]'
+        : '',
+      httpState: !alive
+        ? 'Настройка канала'
+        : !live?.started
+          ? 'HTTP-сервер остановлен'
+          : !registered
+            ? 'Выход не зарегистрирован'
+            : !live.receiving
+              ? 'Ожидание MPEG-TS'
+              : live.clients
+                ? 'Идёт раздача'
+                : 'Поток доступен',
+      clients: registered ? live.clients : 0,
+    };
+  }
+  @View()
+  @Get(':number/outputs')
+  @Render('partials/outputs')
+  async outputs(
+    @Param('number') number: number,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    const stream = await this.service.findStream(number);
+    if (!stream) throw new NotFoundException('Поток не найден');
+    return this.outputInfo(stream, req);
   }
   //Добавить проверку формы?
   @UseGuards(AuthGuard)
@@ -181,6 +251,7 @@ export class StreamsController {
     if (!checkStreamRes.isValid) {
       const profiles = await this.profileService.getProfileNames();
       return res.status(400).render('stream/form', {
+        ...(await this.outputForm(stream)),
         isCreate: true,
         isClone: true,
         stream: stream,
@@ -279,6 +350,7 @@ export class StreamsController {
       number: await this.service.detectUniqueFreeNumber(),
       name: source.name,
       output: source.output,
+      disabledOutput: source.disabledOutput,
       httpEnabled: source.httpEnabled,
       ffmpegProfile: source.ffmpegProfile,
       inputs: source.inputs
@@ -287,6 +359,7 @@ export class StreamsController {
     };
     const profiles = await this.profileService.getProfileNames();
     return {
+      ...(await this.outputForm(stream)),
       isCreate: true,
       isClone: true,
       stream: stream,
@@ -347,7 +420,22 @@ export class StreamsController {
       true,
     );
   }
-  private prepareStreamForm(stream: Stream): Stream {
+  private prepareStreamForm(
+    body: Stream & { outputControls?: string; udpEnabled?: unknown },
+  ): Stream {
+    const { outputControls, udpEnabled, ...stream } = body;
+    if (outputControls === '1') {
+      const enabled = checkbox(udpEnabled);
+      if (!enabled && !checkbox(stream.httpEnabled))
+        throw new BadRequestException('Выберите хотя бы один выход');
+      if (
+        typeof stream.output !== 'string' ||
+        (enabled && !stream.output.trim())
+      )
+        throw new BadRequestException('Укажите адрес сетевого выхода');
+      stream.disabledOutput = enabled ? '' : stream.output.trim();
+      stream.output = enabled ? stream.output.trim() : '';
+    }
     if (!Array.isArray(stream?.inputs)) {
       throw new BadRequestException('Некорректный список источников');
     }

@@ -103,6 +103,3 @@ function inputChangeText() {
         recalculateInputNumbers()
     }
 }
-document.getElementById('numberId')?.addEventListener('input', event => {
-    document.getElementById('httpNumber').textContent = event.target.value;
-});

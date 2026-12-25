@@ -22,6 +22,7 @@ import { EventsService } from '../events/events.service';
 import { normalizeStreamNumber } from './stream-number';
 import { MediaPolicy } from './media-policy';
 import { HttpStreamer } from './http-streamer';
+import { livePath, validatePaths } from './http-settings';
 
 @Injectable()
 export class StreamsService {
@@ -137,6 +138,21 @@ export class StreamsService {
   httpMetrics(number: number) {
     return this.http?.metrics(number);
   }
+  httpEndpoint() {
+    return this.http?.endpoint();
+  }
+  liveHttp(number: number) {
+    return this.http?.live(number);
+  }
+  private checkOutputs(stream: Stream, streams: Stream[]) {
+    validatePaths([
+      ...streams.filter((s) => s.number !== stream.number),
+      stream,
+    ]);
+    if (stream.httpEnabled)
+      this.http?.checkPath(stream.number, livePath(stream));
+    if (stream.disabledOutput) this.mediaPolicy.uri(stream.disabledOutput);
+  }
   public async findAllOnlineStreams(): Promise<FfmpegEngineService[]> {
     const onlineStreams: FfmpegEngineService[] = this.runningStreams;
     return onlineStreams;
@@ -186,6 +202,7 @@ export class StreamsService {
       );
       if (!profile) throw new BadRequestException('Профиль FFmpeg не найден');
       // Ошибка новой команды не должна останавливать исправный процесс.
+      if (stream.httpEnabled) this.http?.checkPath(number, livePath(stream));
       this.mediaPolicy.arguments(
         profile,
         stream.inputs[0]?.uri,
@@ -320,6 +337,12 @@ export class StreamsService {
     const current = streams[index];
     if (current.httpEnabled === undefined && prepared.httpEnabled === false)
       delete prepared.httpEnabled;
+    if (
+      current.httpEnabled !== prepared.httpEnabled ||
+      current.httpPath !== prepared.httpPath ||
+      current.disabledOutput !== prepared.disabledOutput
+    )
+      this.checkOutputs(prepared, streams);
     // Не запрещаем остановку/обслуживание старого потока, если его профиль
     // уже отсутствовал в конфигурации до введения проверки зависимостей.
     if (
@@ -414,6 +437,7 @@ export class StreamsService {
         input.isBroken = false;
         input.lastTimeCheck = 0;
       }
+      this.checkOutputs(prepared, streams);
       await this.db.storage.push('/streams[]', prepared);
       return true;
     });

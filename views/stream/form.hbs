@@ -16,7 +16,7 @@
             {{/if}}
         </div>
         <div class="row">
-            <div class="col-8">
+            <div class="col-12 col-xl-9">
                 {{#if this.isCreate}}
                 <form action="/streams/create" method="POST">
                     {{else}}
@@ -69,17 +69,38 @@
                             </select>
                         </div>
 
-                        <div class="mb-3">
-                            <label for="outputId" class="form-label">URI выхода (оставьте пустым для вещания только по HTTP)</label>
-                            <input type="text" name="output" class="form-control" id="outputId"
-                                value="{{this.stream.output}}">
-                            <div class="form-check mt-2">
-                                <input type="checkbox" class="form-check-input" id="httpEnabled" name="httpEnabled" {{#if stream.httpEnabled}}checked{{/if}}>
-                                <label for="httpEnabled">HTTP MPEG-TS · /live/<span id="httpNumber">{{stream.number}}</span></label>
-                            </div>
-                            <div class="form-text">Для HTTP нужен профиль с выходом <code>-f mpegts &#123;&#123;output&#125;&#125;</code>. Для одновременного UDP и HTTP укажите UDP URI и используйте профиль с -map. <a href="/streaming" target="_blank">Настройки сервера</a>.</div>
-                            {{#unless isCreate}}<div class="text-warning bg-dark p-2 mt-2">Изменения выходов работающего канала вступят в силу после его перезапуска.</div>{{/unless}}
-                        </div>
+                        <fieldset class="mb-3" id="channelFormOutputs">
+                            <legend class="h5">Выходы</legend>
+                            <input type="hidden" name="outputControls" value="1">
+                            <div class="card mb-2"><div class="card-body">
+                                <div class="form-check form-switch mb-2">
+                                    <input type="checkbox" class="form-check-input" id="udpEnabled" name="udpEnabled" {{#if udpEnabled}}checked{{/if}}>
+                                    <label for="udpEnabled" class="fw-bold">UDP Multicast / сетевой выход</label>
+                                </div>
+                                <label for="outputId" class="form-label">Адрес назначения</label>
+                                <input name="output" class="form-control" id="outputId" value="{{destination}}" placeholder="udp://239.1.1.1:1234?pkt_size=1316">
+                                <small class="form-text">При отключении адрес сохраняется.</small>
+                            </div></div>
+                            <div class="card"><div class="card-body">
+                                <div class="d-flex flex-wrap justify-content-between align-items-center mb-2">
+                                    <div class="form-check form-switch">
+                                        <input type="checkbox" class="form-check-input" id="httpEnabled" name="httpEnabled" {{#if stream.httpEnabled}}checked{{/if}}>
+                                        <label for="httpEnabled" class="fw-bold">HTTP MPEG-TS</label>
+                                    </div>
+                                    <a href="/streaming" target="_blank">{{#if endpoint.started}}Сервер работает · клиентов: {{clients}}{{else}}Сервер остановлен{{/if}}</a>
+                                </div>
+                                <label for="httpPath" class="form-label">Путь канала</label>
+                                <input id="httpPath" name="httpPath" class="form-control" value="{{stream.httpPath}}" pattern="/live/[a-zA-Z0-9_\-]{1,80}" title="/live/ntv — латиница, цифры, дефис или подчёркивание">
+                                <div class="form-text">Оставьте пустым для пути по номеру канала или задайте свой, например /live/ntv.</div>
+                                <div class="input-group mt-2">
+                                    <input class="form-control" id="httpUri" aria-label="Адрес HTTP" data-host="{{endpoint.host}}" data-port="{{endpoint.port}}" readonly>
+                                    <button type="button" class="btn btn-outline-secondary" data-copy="httpUri">Копировать</button>
+                                </div>
+                                <div class="form-text">Для HTTP нужен выход <code>-f mpegts &#123;&#123;output&#125;&#125;</code>. Для UDP + HTTP добавьте <code>-map</code> в профиль.</div>
+                            </div></div>
+                            <div class="alert alert-danger mt-2" id="noOutput" hidden>Выберите хотя бы один выход.</div>
+                            {{#if running}}<div class="alert alert-warning mt-2" id="restartOutputs" hidden>После сохранения перезапустите канал через «Инфо». До этого действуют прежние выходы.</div>{{/if}}
+                        </fieldset>
                         <button type="submit" class="btn btn-primary">Сохранить</button>
                     </form>
                     {{#if this.isCreate}}
@@ -90,7 +111,6 @@
                     </form>
                     {{/if}}
             </div>
-            <div class="col-4"></div>
         </div>
     </div>
     <div id="inputsFormRawId">
@@ -100,3 +120,4 @@
 {{> footer}}
 <script src='/js/jquery-3.7.1.min.js'></script>
 <script src='/js/streamform.js'></script>
+<script src='/js/outputs.js'></script>

@@ -8,6 +8,7 @@ import { Profile } from '../profiles/profiles.interface';
 import { MediaPolicy } from './media-policy';
 import { ProcessService } from './process.engine.service';
 import type { HttpStreamer } from './http-streamer';
+import { livePath } from './http-settings';
 import { FfmpegStats, Stream, StreamOptions } from './stream.interface';
 
 const RETRIES = [1000, 2000, 4000, 8000, 16000, 32000];
@@ -66,8 +67,12 @@ export class FfmpegEngineService {
   get uri() {
     return this.stats.currentUri;
   }
+  private launched?: Stream;
   get outputUri() {
-    return this.config?.output;
+    return this.launched?.output;
+  }
+  get httpOutputPath() {
+    return this.launched?.httpEnabled ? livePath(this.launched) : undefined;
   }
   get inputNumber() {
     return this.stats.inputNumber;
@@ -241,6 +246,8 @@ export class FfmpegEngineService {
         this.state('error', 'Выход уже занят FFmpeg');
         return;
       }
+      if (this.config.httpEnabled)
+        this.http?.checkPath(this.number, livePath(this.config));
       const child = spawn(command, args, {
         shell: false,
         stdio: this.config.httpEnabled
@@ -248,6 +255,7 @@ export class FfmpegEngineService {
           : ['ignore', 'pipe', 'pipe', 'pipe'],
       });
       this.outputs.add(output);
+      this.launched = this.config;
       this.child = child;
       this.runningSince = undefined;
       Object.assign(this.stats, {
@@ -360,7 +368,9 @@ export class FfmpegEngineService {
     const readProgress = (data: Buffer) => progress.write(data);
     const pipe = child.stdio?.[3];
     const media = this.config.httpEnabled ? child.stdio?.[4] : undefined;
-    const channel = media && this.http?.open(this.number, this.config.name);
+    const channel =
+      media &&
+      this.http?.open(this.number, this.config.name, this.httpOutputPath);
     const readMedia = (data: Buffer) => {
       if (current()) channel?.write(data);
     };
@@ -404,6 +414,7 @@ export class FfmpegEngineService {
       const recover = current();
       exited();
       this.child = undefined;
+      this.launched = undefined;
       clearTimeout(this.timer);
       delete this.stats.pid;
       this.stats.lastStopTime = Math.floor(Date.now() / 1000);

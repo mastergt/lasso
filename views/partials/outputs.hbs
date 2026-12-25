@@ -1,0 +1,23 @@
+<section class="card mb-3" id="channelOutputs" data-number="{{number}}">
+    <div class="card-header d-flex justify-content-between align-items-center">
+        <strong>{{#if alive}}Выходы текущего процесса FFmpeg{{else}}Сохранённые выходы · вещания нет{{/if}}</strong>
+        <span>{{state}}</span>
+    </div>
+    <div class="card-body">
+        {{#if pending}}<div class="alert alert-warning">Выходы изменены. Новые настройки вступят в силу после перезапуска канала.</div>{{/if}}
+        {{#if output}}
+        <div class="input-group mb-2">
+            <label class="input-group-text" for="outputUri">{{protocol}}</label>
+            <input class="form-control" id="outputUri" type="text" value="{{output}}" readonly>
+        </div>
+        {{/if}}
+        {{#if httpUrl}}
+        <div class="input-group">
+            <label class="input-group-text" for="httpUri">HTTP MPEG-TS</label>
+            <input class="form-control" id="httpUri" value="{{httpUrl}}" readonly>
+            {{#if isAdmin}}<button type="button" class="btn btn-outline-secondary" data-copy="httpUri">Копировать</button>{{/if}}
+        </div>
+        <div class="form-text">{{httpState}}{{#if alive}} · Клиентов: {{clients}}{{/if}}</div>
+        {{/if}}
+    </div>
+</section>

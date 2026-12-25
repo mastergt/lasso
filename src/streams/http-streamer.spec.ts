@@ -142,6 +142,13 @@ describe('MPEG-TS HTTP', () => {
       ).rejects.toThrow(/открыть/);
       expect((await s.status()).settings.port).toBe(port);
       expect((await s.status()).channels[0].clients.length).toBe(1);
+      s.open(1, 'A', '/live/ntv');
+      expect(() => s.open(2, 'B', '/live/ntv')).toThrow(/используется/);
+      expect((await fetch(base + '/live/1')).status).toBe(404);
+      expect(await (await fetch(base + '/playlist.m3u')).text()).toContain(
+        base + '/live/ntv',
+      );
+      expect((await fetch(base + '/live/ntv')).status).toBe(200);
       await s.change('save', { ...settings, access: defaults.access });
       expect((await s.status()).channels[0].clients.length).toBe(0);
     } finally {

@@ -1,5 +1,27 @@
 import { BadRequestException } from '@nestjs/common';
 import { BlockList, isIPv4 } from 'node:net';
+import type { Stream } from './stream.interface';
+
+export function livePath(stream: Stream) {
+  const path = stream.httpPath;
+  if (path === undefined || path === '') return `/live/${stream.number}`;
+  if (typeof path !== 'string' || !/^\/live\/[a-zA-Z0-9_-]{1,80}$/.test(path))
+    throw new BadRequestException(
+      'Укажите путь /live/имя (латиница, цифры, дефис, подчёркивание)',
+    );
+  return path;
+}
+
+export function validatePaths(streams: Stream[]) {
+  const paths = new Set<string>();
+  for (const stream of streams) {
+    const path = livePath(stream);
+    if (!stream.httpEnabled) continue;
+    if (paths.has(path))
+      throw new BadRequestException(`HTTP-путь ${path} уже занят`);
+    paths.add(path);
+  }
+}
 
 export const defaults = {
   enabled: false,

@@ -591,6 +591,42 @@ describe('HTTP and WebSocket security with real AuthModule/JWT', () => {
     expect(await output()).toContain('udp://239.1.1.9:1234');
   });
 
+  it('shows active UDP and HTTP while saved changes wait for restart', async () => {
+    const admin = await session();
+    const service = app.get(StreamsService);
+    jest.spyOn(service, 'findRunningStream').mockReturnValue({
+      outputUri: 'udp://239.1.1.5:1234',
+      httpOutputPath: '/live/actual',
+      stats: { processAlive: true, status: 'Работает' },
+    } as never);
+    jest.spyOn(service, 'liveHttp').mockReturnValue({
+      started: true,
+      host: '127.0.0.1',
+      port: 8081,
+      path: '/live/actual',
+      clients: 2,
+      receiving: true,
+    });
+    const get = () => request(app.getHttpServer()).get('/streams/1/outputs');
+    await get().expect(401);
+    const { text } = await get().set('Cookie', admin.cookie).expect(200);
+    expect(text).toContain('udp://239.1.1.5:1234');
+    expect(text).toContain('http://127.0.0.1:8081/live/actual');
+    expect(text).toContain('Клиентов: 2');
+    expect(text).toContain('после перезапуска');
+    expect(text).not.toContain(streamFixture().output);
+    const monitor = credentials(
+      auth.loginZitadel({
+        subject: '42',
+        role: 'monitor',
+        expires: Math.floor(Date.now() / 1000) + 300,
+      }),
+    );
+    await get()
+      .set('Cookie', monitor.cookie)
+      .expect(200)
+      .expect((res) => expect(res.text).not.toContain('/live/actual'));
+  });
   it('shows a scheduled switch and its cancellation on the logs page', async () => {
     const valid = await session();
     const payload = {

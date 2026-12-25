@@ -19,6 +19,10 @@ type Client = {
 
 // Одна очередь на канал. У клиента только позиция чтения и буфер сокета.
 export class TsChannel {
+  path: string;
+  get receiving() {
+    return this.blocks.size > 0 && Date.now() - this.lastData < 3000;
+  }
   readonly clients = new Set<Client>();
   private blocks = new Map<number, Block>();
   private first = 0;

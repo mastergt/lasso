@@ -1,0 +1,59 @@
+(() => {
+    const el = id => document.getElementById(id);
+    document.addEventListener('click', async event => {
+        const button = event.target.closest('[data-copy]');
+        if (!button) return;
+        const address = el(button.dataset.copy).value;
+        try {
+            await navigator.clipboard.writeText(address);
+            button.textContent = 'Скопировано';
+            setTimeout(() => { button.textContent = 'Копировать'; }, 1500);
+        } catch { window.prompt('Скопируйте адрес канала', address); }
+    });
+
+    const form = el('channelFormOutputs');
+    if (form) {
+        const udp = el('udpEnabled'), http = el('httpEnabled');
+        const uri = el('outputId'), path = el('httpPath'), preview = el('httpUri');
+        const number = el('numberId'), warning = el('restartOutputs');
+        const { host, port } = preview.dataset;
+        const base = `http://${host === '0.0.0.0' ? location.hostname : host}:${port}`;
+        const selection = () => JSON.stringify([udp.checked && uri.value, http.checked && path.value]);
+        const original = selection();
+        function refresh() {
+            // readonly сохраняет адрес в POST даже при выключенном выходе.
+            uri.readOnly = !udp.checked;
+            uri.required = udp.checked;
+            path.readOnly = !http.checked;
+            const missing = !udp.checked && !http.checked;
+            el('noOutput').hidden = !missing;
+            udp.setCustomValidity(missing ? 'Выберите хотя бы один выход' : '');
+            path.placeholder = `/live/${number.value || 'номер'}`;
+            preview.value = path.value || number.value ? base + (path.value || path.placeholder) : '';
+            form.querySelector('[data-copy]').disabled = !http.checked || !preview.value || !path.validity.valid;
+            if (warning) warning.hidden = original === selection();
+        }
+        form.addEventListener('input', refresh);
+        number.addEventListener('input', refresh);
+        refresh();
+    }
+
+    const panel = el('channelOutputs');
+    if (!panel) return;
+    const url = `/streams/${panel.dataset.number}/outputs`;
+    let loading = false;
+    setInterval(async () => {
+        if (document.hidden || loading) return;
+        loading = true;
+        try {
+            const response = await fetch(url, {redirect:'error'});
+            if (!response.ok) throw new Error();
+            const doc = new DOMParser().parseFromString(await response.text(), 'text/html');
+            const next = doc.getElementById('channelOutputs');
+            if (!next) throw new Error();
+            if (!next.isEqualNode(el('channelOutputs'))) el('channelOutputs').replaceWith(next);
+            el('outputError').hidden = true;
+        } catch { el('outputError').hidden = false; }
+        finally { loading = false; }
+    }, 3000);
+})();

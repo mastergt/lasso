@@ -4,7 +4,7 @@ import { roles, User } from '../auth/auth.interface';
 import { Settings, validInterval } from '../options/options.interface';
 import { Profile } from '../profiles/profiles.interface';
 import { MediaPolicy } from '../streams/media-policy';
-import { validateHttp } from '../streams/http-settings';
+import { validateHttp, validatePaths } from '../streams/http-settings';
 import { normalizeStreamNumber } from '../streams/stream-number';
 import { Stream } from '../streams/stream.interface';
 import { validateTask } from '../streams/switch-time';
@@ -154,6 +154,10 @@ export function readConfiguration(
     stream.isActive = checkbox(stream.isActive);
     if (stream.httpEnabled !== undefined)
       requireValid(typeof stream.httpEnabled === 'boolean', 'HTTP-выход');
+    if (stream.disabledOutput !== undefined && stream.disabledOutput !== '') {
+      requireValid(stream.output === '', 'отключённый выход');
+      policy.uri(stream.disabledOutput);
+    }
     const uris = new Set<string>();
     const priorities = new Set<number>();
     const times = new Set<string>();
@@ -198,5 +202,6 @@ export function readConfiguration(
       stream.httpEnabled,
     );
   }
+  validatePaths(data.streams);
   return data;
 }

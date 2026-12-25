@@ -81,7 +81,7 @@
       const tr = row(
         'channels',
         name,
-        `${started ? base : ''}/live/${ch.number}`,
+        `${started ? base : ''}${ch.path}`,
         ch.clients.length,
         ch.mbps.toFixed(2),
         rate(ch.clients),

@@ -115,6 +115,31 @@ describe('Streams and profiles HTTP (isolated)', () => {
     });
   });
 
+  it('keeps disabled UDP and validates HTTP routes and both switches', async () => {
+    const edit = (values: object) =>
+      request(app.getHttpServer())
+        .post('/streams/edit')
+        .type('form')
+        .send({ ...streamFixture(), outputControls: '1', ...values });
+    await edit({}).expect(400);
+    await edit({ httpEnabled: 'on', httpPath: '/live/../x' }).expect(400);
+    await edit({ httpEnabled: 'on', httpPath: '/live/ntv' }).expect(302);
+    expect(memory.saved().streams[0]).toMatchObject({
+      output: '',
+      disabledOutput: streamFixture().output,
+      httpPath: '/live/ntv',
+      httpEnabled: true,
+    });
+    await edit({ number: 2, httpEnabled: 'on', httpPath: '/live/ntv' }).expect(
+      400,
+    );
+    await edit({ udpEnabled: 'on', httpPath: '/live/ntv' }).expect(302);
+    expect(memory.saved().streams[0]).toMatchObject({
+      output: streamFixture().output,
+      disabledOutput: '',
+      httpEnabled: false,
+    });
+  });
   it('returns 409 for a duplicate stream without trying autostart', async () => {
     await request(app.getHttpServer())
       .post('/streams/create')

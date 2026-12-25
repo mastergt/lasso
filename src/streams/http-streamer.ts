@@ -53,8 +53,18 @@ export class HttpStreamer {
       this.log.error(this.error || 'Не удалось запустить HTTP-вещание');
     }
   }
-  open(id: number, name: string) {
+  checkPath(id: number, path: string) {
+    for (const [other, ch] of this.channels)
+      if (other !== id && ch.path === path)
+        throw new ConflictException(
+          `HTTP-путь ${path} ещё используется каналом ${other}`,
+        );
+  }
+  open(id: number, name: string, path = `/live/${id}`) {
+    this.checkPath(id, path);
     const channel = this.channels.get(id) ?? new TsChannel(name, this.active);
+    if (channel.path && channel.path !== path) channel.close();
+    channel.path = path;
     channel.name = name;
     channel.reset();
     this.channels.set(id, channel);
@@ -63,6 +73,21 @@ export class HttpStreamer {
   remove(id: number) {
     this.channels.get(id)?.close();
     this.channels.delete(id);
+  }
+  async endpoint() {
+    const { host, port } = this.server ? this.active : await this.saved();
+    return { host, port, started: !!this.server };
+  }
+  live(id: number) {
+    const ch = this.channels.get(id);
+    return {
+      path: ch?.path,
+      receiving: !!ch?.receiving,
+      clients: ch?.clients.size ?? 0,
+      started: !!this.server,
+      host: this.active.host,
+      port: this.active.port,
+    };
   }
   metrics(id: number) {
     const ch = this.channels.get(id);
@@ -116,8 +141,8 @@ export class HttpStreamer {
     const path = req.url.split('?')[0];
     if (this.active.playlist.enabled && path === this.active.playlist.path) {
       let text = '#EXTM3U\n';
-      for (const [id, ch] of this.channels) {
-        text += `#EXTINF:-1,${ch.name.replace(/[\r\n]/g, ' ')}\nhttp://${req.socket.localAddress}:${this.active.port}/live/${id}\n`;
+      for (const ch of this.channels.values()) {
+        text += `#EXTINF:-1,${ch.name.replace(/[\r\n]/g, ' ')}\nhttp://${req.socket.localAddress}:${this.active.port}${ch.path}\n`;
       }
       res.writeHead(200, {
         'Content-Type': 'audio/x-mpegurl; charset=utf-8',
@@ -126,8 +151,9 @@ export class HttpStreamer {
       res.end(text);
       return;
     }
-    const match = /^\/live\/([1-9]\d*)$/.exec(path);
-    const channel = match && this.channels.get(Number(match[1]));
+    const channel = Array.from(this.channels.values()).find(
+      (ch) => ch.path === path,
+    );
     if (!channel) return fail(404);
     let total = 0;
     for (const ch of this.channels.values()) total += ch.clients.size;
@@ -243,6 +269,7 @@ export class HttpStreamer {
           (host !== settings.host || port !== settings.port)),
       channels: Array.from(this.channels, ([number, ch]) => ({
         number,
+        path: ch.path,
         name: ch.name,
         bytes: ch.bytes,
         mbps: ch.mbps,
