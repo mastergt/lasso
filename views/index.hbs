@@ -1,136 +1,88 @@
 {{> header}}
 {{> navbar}}
 {{> sidebar}}
-<main class="col-md-9 ms-sm-auto col-lg-10 px-md-4">
-    <div
-        class="row d-flex justify-content-between flex-wrap flex-md-nowrap align-items-center pt-3 pb-2 mb-3 border-bottom">
-        <h1 class="h2">Потоки:</h1>
-
-    </div>
-    <div class="row">
-        {{#if isAdmin}}
-        <div class="col-2">
-            <form action="/streams/create" method="GET">
-                <input type="hidden" name="number" value="{{this.number}}">
-                <button class="btn btn-success">Добавить поток</button>
-            </form>
+<main class="workspace">
+    <div class="page-head">
+        <h1>Видеопотоки</h1>
+        <div class="toolbar">
+            {{#if canOperate}}
+            <span id="isProcessing" role="status" hidden>Выполняется…</span>
+            <button type="button" class="btn btn-outline-success" id="allStartBtn"><svg class="icon"><use href="#i-play"/></svg>Запустить все</button>
+            <button type="button" class="btn btn-outline-danger" id="allStopBtn"><svg class="icon"><use href="#i-stop"/></svg>Остановить все</button>
+            {{/if}}
+            {{#if isAdmin}}
+            <a class="btn btn-primary" href="/streams/create"><svg class="icon"><use href="#i-plus"/></svg>Добавить поток</a>
+            {{/if}}
         </div>
-        {{/if}}
-        {{#if canOperate}}
-        <div class="col-4">
-            <button class="btn btn-success" id="allStartBtn">Запустить все</button>
-            <button class="btn btn-danger" id="allStopBtn">Остановить все</button>
-            <img id="isProcessing" src="/img/lg.gif" style="display: none;" alt="" width="240" height="120">
-        </div>
-        {{/if}}
-
     </div>
-
-    <div class="row">
-        <div class="table-responsive">
-            <table class="table table-bordered table-striped" id="mainTable">
-                <thead>
-                    <tr>
-                        <th id="thNumberId" scope="col">Номер</th>
-                        <th id="thNameId" scope="col">Название</th>
-                        <th id="thLastStartId" scope="col">Время последнего старта</th>
-                        <th id="thLastWorkId" scope="col">Времени прошло</th>
-                        <th scope="col" class="w-75">Текущий входной поток</th>
-                        <th id="thRestartId" scope="col">кол-во рестартов</th>
-                        <th id="thAlertedId" scope="col">тревога</th>
-                        <th scope="col">id процесса ffmpeg</th>
-                        <th id="thFfProfileId" scope="col">ffmpeg профиль</th>
-                        <th id="thIsRunId" scope="col">ffmpeg</th>
-                        <th id="thIsActId" scope="col">активность</th>
-                        {{#if canOperate}}<th scope="col"></th>{{/if}}
-                        <th scope="col"></th>
-                        {{#if isAdmin}}
-                        <th scope="col"></th>
-                        <th scope="col"></th>
-                        {{/if}}
-                    </tr>
-                </thead>
-                <tbody>
-                    {{#each streams}}
-                    <tr>
-                        <th scope="row">{{this.number}}</th>
-                        <td>{{this.name}}
-                            {{#if httpMetrics}}
-                            <small class="d-block text-nowrap">HTTP · клиентов: {{httpMetrics.clients}}</small>
-                            <small class="d-block text-nowrap">Вход {{httpMetrics.input}} / выдача {{httpMetrics.output}} Мбит/с</small>
+    <div class="metrics">
+        <div><svg class="icon"><use href="#i-video"/></svg><span>Всего потоков</span><strong>{{streams.length}}</strong></div>
+        <div class="good"><svg class="icon"><use href="#i-pulse"/></svg><span>Работают</span><strong id="runningCount">—</strong></div>
+        <div class="warn"><svg class="icon"><use href="#i-warning"/></svg><span>Тревоги</span><strong id="alertCount">—</strong></div>
+        <div class="blue"><svg class="icon"><use href="#i-user"/></svg><span>HTTP-клиенты</span><strong id="clientCount">—</strong></div>
+    </div>
+    <section class="stream-panel" aria-label="Список каналов">
+        <div class="mobile-sort"><label for="sortColumn" class="mb-0">Сортировка</label>
+            <select class="form-select" id="sortColumn">
+                <option value="0">Номер</option><option value="1">Канал</option>
+                <option value="2">Состояние</option><option value="3">Профиль</option>
+                <option value="4">Последний старт</option><option value="5">HTTP-клиенты</option>
+            </select>
+            <button type="button" class="btn btn-light" id="sortDirection" aria-label="Изменить направление сортировки">↑</button>
+        </div>
+        <table class="table" id="mainTable">
+            <thead>
+                <tr><th>№</th><th>Канал</th><th>Состояние</th><th>Профиль</th><th>Последний старт</th><th>HTTP</th><th>Действия</th></tr>
+            </thead>
+            <tbody>
+                {{#each streams}}
+                <tr data-running="{{ffmpegStats.isRunning}}" data-alert="{{ffmpegStats.isAlerted}}" data-clients="{{httpMetrics.clients}}">
+                    <td data-label="№">{{number}}</td>
+                    <td data-label="Канал">
+                        <a class="channel-link" href="/streams/logs?number={{number}}">{{name}}</a>
+                        <small>Вход: {{#if ffmpegStats.inputNumber}}{{ffmpegStats.inputNumber}}{{else}}—{{/if}} · Рестарты: {{#if ffmpegStats.restartCount}}{{ffmpegStats.restartCount}}{{else}}0{{/if}}</small>
+                    </td>
+                    <td data-label="Состояние">
+                        <span class="status {{#if ffmpegStats.isRunning}}good{{else}}{{#if isActive}}warn{{/if}}{{/if}}">{{ffmpegStats.status}}</span>
+                        <small>{{#if isActive}}Активен{{else}}Не активен{{/if}}{{#if ffmpegStats.isAlerted}} · <b class="alarm">Тревога</b>{{/if}}</small>
+                    </td>
+                    <td data-label="Профиль">{{ffmpegProfile}}<small>PID: {{#if ffmpegStats.pid}}{{ffmpegStats.pid}}{{else}}—{{/if}}</small></td>
+                    <td data-label="Последний старт" data-order="{{ffmpegStats.lastStartTime}}">
+                        {{#if ffmpegStats.lastStartTimePretty}}{{ffmpegStats.lastStartTimePretty}}{{else}}—{{/if}}
+                        <small data-since="{{#if ffmpegStats.isRunning}}{{ffmpegStats.lastStartTime}}{{/if}}"></small>
+                    </td>
+                    <td data-label="HTTP" data-order="{{httpMetrics.clients}}">
+                        {{#if httpMetrics}}Клиентов: {{httpMetrics.clients}}
+                        <small>↓ {{httpMetrics.input}} · ↑ {{httpMetrics.output}} Мбит/с</small>
+                        {{else}}—{{/if}}
+                    </td>
+                    <td><div class="actions">
+                        {{#if @root.canOperate}}
+                        <form action="{{#if isActive}}/streams/stop{{else}}/streams/start{{/if}}" method="POST">
+                            <input type="hidden" name="number" value="{{number}}">
+                            {{#if isActive}}
+                            <button class="icon-btn danger" title="Остановить" aria-label="Остановить {{name}}"><svg class="icon"><use href="#i-stop"/></svg></button>
+                            {{else}}
+                            <button class="icon-btn good" title="Запустить" aria-label="Запустить {{name}}"><svg class="icon"><use href="#i-play"/></svg></button>
                             {{/if}}
-                        </td>
-                        <td>{{this.ffmpegStats.lastStartTimePretty}}</td>
-                        <td>{{this.ffmpegStats.lastWorkTimePretty}}</td>
-                        <td>{{#if this.ffmpegStats.inputNumber}}{{this.ffmpegStats.inputNumber}}{{else}}—{{/if}}</td>
-                        <td>{{this.ffmpegStats.restartCount}}</td>
-                        {{#if this.ffmpegStats.isAlerted}}
-                        <td class="table-warning">Тревога</td>
-                        {{else}}
-                        <td class="table-success">нет</td>
+                        </form>
                         {{/if}}
-                        <td>{{this.ffmpegStats.pid}}</td>
-                        <td>{{this.ffmpegProfile}}</td>
-
-                        {{#if this.ffmpegStats.isRunning}}
-                        <td class="table-success">{{this.ffmpegStats.status}}</td>
-                        {{else}}
-                        <td class="table-danger">{{this.ffmpegStats.status}}</td>
-                        {{/if}}
-                        {{#if this.isActive}}
-                        <td class="table-success">Активен</td>
-                        {{#if @root.canOperate}}
-                        <td>
-                            <form action="/streams/stop" method="POST">
-                                <input type="hidden" name="number" value="{{this.number}}">
-                                <button class="btn btn-danger">стоп</button>
-                            </form>
-                        </td>
-                        {{/if}}
-                        {{else}}
-                        <td class="table-secondary">Не активен</td>
-                        {{#if @root.canOperate}}
-                        <td>
-                            <form action="/streams/start" method="POST">
-                                <input type="hidden" name="number" value="{{this.number}}">
-                                <button class="btn btn-success">старт</button>
-                            </form>
-                        </td>
-                        {{/if}}
-                        {{/if}}
-                        <td>
-                            <form action="/streams/logs" method="GET">
-                                <input type="hidden" name="number" value="{{this.number}}">
-                                <input type="hidden" name="name" value="{{this.name}}">
-                                <button type="submit" class="btn btn-secondary">Инфо</button>
-                            </form>
-                        </td>
+                        <a class="btn btn-light" href="/streams/logs?number={{number}}" aria-label="Инфо: {{name}}">Инфо</a>
                         {{#if @root.isAdmin}}
-                        <td>
-                            <form action="/streams/edit">
-                                <input type="hidden" name="number" value="{{number}}">
-                                <button type="submit" class="btn btn-primary">Редактировать</button>
-                            </form>
-                        </td>
-                        <td>
-                            <form action="/streams/delete/unconfirm" method="POST">
-                                <input type="hidden" name="number" value="{{this.number}}">
-                                <input type="hidden" name="name" value="{{this.name}}">
-                                <button type="submit" class="btn btn-dark">Удалить</button>
-                            </form>
-                        </td>
+                        <a class="icon-btn" href="/streams/edit?number={{number}}" title="Редактировать" aria-label="Редактировать {{name}}"><svg class="icon"><use href="#i-edit"/></svg></a>
+                        <form action="/streams/delete/unconfirm" method="POST">
+                            <input type="hidden" name="number" value="{{number}}">
+                            <input type="hidden" name="name" value="{{name}}">
+                            <button class="icon-btn delete" title="Удалить" aria-label="Удалить {{name}}"><svg class="icon"><use href="#i-trash"/></svg></button>
+                        </form>
                         {{/if}}
-
-                    </tr>
-                    {{/each}}
-                </tbody>
-            </table>
-        </div>
-    </div>
+                    </div></td>
+                </tr>
+                {{/each}}
+            </tbody>
+        </table>
+    </section>
 </main>
-<link href="/css/dataTables.bootstrap5.css" rel="stylesheet">
-<script src='/js/jquery-3.7.1.min.js'></script>
-<script src='/js/dataTables.bootstrap5.js'></script>
-<script src='/js/datatables.min.js'></script>
-<script src='/js/index.js'></script>
+<script src="/js/datatables.min.js"></script>
+<script src="/js/index.js"></script>
 {{> footer}}

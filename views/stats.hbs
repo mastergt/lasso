@@ -6,29 +6,34 @@
         class="d-flex justify-content-between flex-wrap flex-md-nowrap align-items-center pt-3 pb-2 mb-3 border-bottom">
         <h1 class="h2">Состояние Lasso</h1>
     </div>
-    <p>Работают: <b>{{metrics.running}}</b> · Ошибка: <b>{{metrics.errors}}</b> · Автоперезапуски за минуту: <b>{{metrics.restartsLastMinute}}</b></p>
-    <p>FFprobe: выполняется {{metrics.probes.active}}, в очереди {{metrics.probes.queued}} · Ошибки записи с запуска: {{metrics.saveErrors}}</p>
+    <div class="metrics">
+        <div class="good"><svg class="icon"><use href="#i-pulse"/></svg><span>Работают</span><strong>{{metrics.running}}</strong></div>
+        <div class="warn"><svg class="icon"><use href="#i-warning"/></svg><span>Ошибки потоков</span><strong>{{metrics.errors}}</strong></div>
+        <div><svg class="icon"><use href="#i-video"/></svg><span>Авторестарты за минуту</span><strong>{{metrics.restartsLastMinute}}</strong></div>
+        <div class="blue"><svg class="icon"><use href="#i-server"/></svg><span>Ошибки записи</span><strong>{{metrics.saveErrors}}</strong></div>
+    </div>
+    <p class="text-muted">FFprobe · Выполняется: {{metrics.probes.active}} · В очереди: {{metrics.probes.queued}}</p>
     {{#if progress}}
     <table class="table table-sm">
         <thead><tr><th>Поток</th><th>Состояние</th><th>Последний прогресс (UTC)</th></tr></thead>
         <tbody>{{#each progress}}<tr><td>{{number}}</td><td>{{state}}</td><td>{{time}}</td></tr>{{/each}}</tbody>
     </table>
     {{/if}}
+    <h2 class="h5 mt-4">Статистика GPU</h2>
     {{#if isFound}}
-    <h3 class="h4"> Статистика GPU:</h3>
     <div class="table-responsive">
         <table class="table">
             <thead>
                 <tr>
-                    <th scope="col">Номер GPU</th>
-                    <th scope="col">потребляемая мощность</th>
-                    <th scope="col">Температура кристалла</th>
-                    <th scope="col">sm</th>
-                    <th scope="col">использование памяти %</th>
-                    <th scope="col">утилизация энкодера %</th>
-                    <th scope="col">утилизация декодера %</th>
-                    <th scope="col">шина pci-e<->GPU, RX, MB/s</th>
-                    <th scope="col">шина pci-e<->GPU, TX, MB/s</th>
+                    <th scope="col">GPU</th>
+                    <th scope="col">Мощность, Вт</th>
+                    <th scope="col">Темп., °C</th>
+                    <th scope="col">SM, %</th>
+                    <th scope="col">Память, %</th>
+                    <th scope="col">Энкодер, %</th>
+                    <th scope="col">Декодер, %</th>
+                    <th scope="col">RX, МБ/с</th>
+                    <th scope="col">TX, МБ/с</th>
                 </tr>
             </thead>
             <tbody>
@@ -44,7 +49,7 @@
         </table>
     </div>
     {{else}}
-    <p>Статистика GPU недоступна. Проверьте наличие NVIDIA и работу nvidia-smi.</p>
+    <p class="alert alert-info">Статистика GPU недоступна. Проверьте наличие NVIDIA и работу nvidia-smi.</p>
     {{/if}}
 </main>
 {{> footer}}

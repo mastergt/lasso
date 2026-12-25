@@ -1,28 +1,16 @@
-<header class="navbar navbar-dark sticky-top bg-dark flex-md-nowrap p-0 shadow">
-    <a class="navbar-brand col-md-3 col-lg-2 me-0 px-3" href="/">лассо</a>
-    <button class="navbar-toggler position-absolute d-md-none collapsed" type="button" data-bs-toggle="collapse"
-        data-bs-target="#sidebarMenu" aria-controls="sidebarMenu" aria-expanded="false" aria-label="Toggle navigation">
-        <span class="navbar-toggler-icon"></span>
-    </button>
-    {{!-- <input class="form-control form-control-dark w-100" type="text" placeholder="Фильтр" aria-label="Search">
-    <input class="form-control form-control-dark w-100" type="text" placeholder="Фильтр" aria-label="Search"> --}}
-    <div class="navbar-nav ms-auto"> <a class="nav-link ms-auto" href="/auth/profile">профиль</a></div>
-
-    {{!-- <div class="container-fluid">
-        <div class="nav-item ms-auto">
-            <a class="nav-link ms-auto" href="/auth/logout">Выйти</a>
-        </div>
-    </div> --}}
-    <div class="navbar-nav">
-        <div class="container-fluid">
-            <div class="nav-item ms-auto">
-                <form action="/auth/logout" method="POST">
-                    <input type="hidden" name="_csrf" value="{{csrfToken}}">
-                    <button type="submit" class="nav-link ms-auto border-0 bg-transparent">Выйти</button>
-                </form>
-            </div>
-        </div>
+<header class="topbar">
+    <button class="icon-btn menu-toggle" type="button" data-bs-toggle="collapse" data-bs-target="#sidebarMenu" aria-controls="sidebarMenu" aria-expanded="false" aria-label="Меню"><svg class="icon"><use href="#i-menu"/></svg></button>
+    <a class="brand" href="/"><img src="/img/mark.svg" width="34" height="34" alt="">Lasso</a>
+    <span class="top-caption">Управление вещанием</span>
+    <div class="top-actions">
+        <button type="button" class="icon-btn theme-toggle" aria-label="Сменить тему">
+            <svg class="icon moon" aria-hidden="true"><use href="#i-moon"/></svg>
+            <svg class="icon sun" aria-hidden="true"><use href="#i-sun"/></svg>
+        </button>
+        <a href="/auth/profile" aria-label="Профиль" title="Профиль"><svg class="icon"><use href="#i-user"/></svg><span>Профиль</span></a>
+        <form action="/auth/logout" method="POST">
+            <input type="hidden" name="_csrf" value="{{csrfToken}}">
+            <button type="submit" class="icon-btn" aria-label="Выйти" title="Выйти"><svg class="icon"><use href="#i-exit"/></svg></button>
+        </form>
     </div>
-
-
 </header>

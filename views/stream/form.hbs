@@ -4,10 +4,11 @@
 <main class="col-md-9 ms-sm-auto col-lg-10 px-md-4">
     <div
         class="d-flex justify-content-between flex-wrap flex-md-nowrap align-items-center pt-3 pb-2 mb-3 border-bottom">
-        <h1 class="h2">Потоки:</h1>
+        <h1 class="h2">{{#if isCreate}}Новый поток{{else}}Настройки потока · {{stream.name}}{{/if}}</h1>
+        <a href="/">Все потоки</a>
 
     </div>
-    <div class="container">
+    <div class="editor">
         <div class="row">
             {{#if this.error}}
             <div class="alert alert-danger" role="alert">
@@ -16,7 +17,7 @@
             {{/if}}
         </div>
         <div class="row">
-            <div class="col-12 col-xl-9">
+            <div class="col-12">
                 {{#if this.isCreate}}
                 <form action="/streams/create" method="POST">
                     {{else}}
@@ -25,7 +26,7 @@
                         {{/if}}
 
                         <div class="mb-3">
-                            <label for="numberId" class="form-label">Номер потока (уникальный)</label>
+                            <label for="{{#if isCreate}}numberId{{else}}numberIdD{{/if}}" class="form-label">Номер канала</label>
                             {{#if this.isCreate}}
                             <input type="number" name="number" class="form-control" id="numberId"
                                 aria-describedby="numberHelp" value="{{this.stream.number}}">
@@ -35,25 +36,24 @@
                             <input type="hidden" name="number" class="form-control" id="numberId"
                                 aria-describedby="numberHelp" value="{{this.stream.number}}">
                             {{/if}}
-                            <div id="numberHelp" class="form-text">Обычно - номер тв канала(потока).
-                            </div>
+                            <div id="numberHelp" class="form-text">Уникальный номер потока в Lasso.</div>
                         </div>
                         <div class="mb-3">
 
-                            <label for="nameId" class="form-label">название потока</label>
+                            <label for="nameId" class="form-label">Название потока</label>
                             <input type="text" name="name" class="form-control" id="nameId" aria-describedby="nameHelp"
                                 value="{{this.stream.name}}">
-                            <div id="nameHelp" class="form-text">Обычно - название потока канала.
-                            </div>
+                            <div id="nameHelp" class="form-text">Это название будет видно в списке каналов и плейлисте.</div>
                         </div>
 
                         {{!-- заполнение через скрипт --}}
-                        <div class="mb-3" id="inputsId"></div>
-                        <div id="inputHelp" class="form-text">Что будет поступать ffmpeg на вход. HLS не рекомендую
-                        </div>
+                        <h2 class="h5 mt-4">Источники</h2>
+                        <div id="inputsId"></div>
+                        <div id="inputHelp" class="form-text mb-3">Первый доступный источник имеет наивысший приоритет. Используйте стрелки для изменения порядка.</div>
 
                         <div class="mb-3">
-                            <select name="ffmpegProfile" class="form-select" aria-label="Default select example">
+                            <label for="profileChoice">Профиль FFmpeg</label>
+                            <select name="ffmpegProfile" id="profileChoice" class="form-select">
                                 {{#if this.isNotSelected}}
                                 <option selected disabled>Выбор ffmpeg профиля</option>
                                 {{#each profiles}}
@@ -102,12 +102,13 @@
                             {{#if running}}<div class="alert alert-warning mt-2" id="restartOutputs" hidden>После сохранения перезапустите канал через «Инфо». До этого действуют прежние выходы.</div>{{/if}}
                         </fieldset>
                         <button type="submit" class="btn btn-primary">Сохранить</button>
+                        <a class="btn btn-light" href="/">Отмена</a>
                     </form>
                     {{#if this.isCreate}}
                     {{else}}
                     <form class="d-inline" action="/streams/clone/start" method="POST">
                         <input type="hidden" name="number" id="_numberId" value="{{this.stream.number}}">
-                        <button type="submit" class="btn btn-success">Клонировать сохранённый поток</button>
+                        <button type="submit" class="btn btn-outline-secondary">Клонировать</button>
                     </form>
                     {{/if}}
             </div>
@@ -117,7 +118,7 @@
         <input type="hidden" id="inputsRawId" value="{{toJSON stream.inputs}}">
     </div>
 </main>
-{{> footer}}
 <script src='/js/jquery-3.7.1.min.js'></script>
 <script src='/js/streamform.js'></script>
 <script src='/js/outputs.js'></script>
+{{> footer}}

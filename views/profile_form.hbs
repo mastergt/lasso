@@ -4,12 +4,12 @@
 <main class="col-md-9 ms-sm-auto col-lg-10 px-md-4">
     <div
         class="d-flex justify-content-between flex-wrap flex-md-nowrap align-items-center pt-3 pb-2 mb-3 border-bottom">
-        <h1 class="h2">Профили ffmpeg:</h1>
+        <h1 class="h2">{{#if isCreate}}Новый профиль FFmpeg{{else}}Редактирование профиля FFmpeg{{/if}}</h1>
 
     </div>
-    <div class="container">
+    <div class="editor">
         <div class="row">
-            <div class="col-8">
+            <div class="col-12">
                 {{#if this.isCreate}}
                 <form action="/profiles/create" method="POST" class="d-inline">
                     {{else}}
@@ -18,7 +18,7 @@
                         {{/if}}
 
                         <div class="mb-3">
-                            <label for="numberId" class="form-label">название профиля (уникальное)</label>
+                            <label for="{{#if isCreate}}nameId{{else}}nameIdD{{/if}}" class="form-label">Название профиля</label>
                             {{#if this.isCreate}}
                             <input type="text" name="name" class="form-control" id="nameId" aria-describedby="nameHelp"
                                 value="{{this.profile.name}}">
@@ -28,21 +28,20 @@
                             <input type="hidden" name="name" class="form-control" id="nameId"
                                 aria-describedby="nameHelp" value="{{this.profile.name}}">
                             {{/if}}
-                            <div id="nameHelp" class="form-text">какое-нибудь имя профиля
-                            </div>
+                            <div id="nameHelp" class="form-text">Выберите уникальное название.</div>
                         </div>
                         <div class="mb-3">
-                            <label for="commandId" class="form-label">Путь до команды ffmpeg.</label>
+                            <label for="commandId" class="form-label">Путь к FFmpeg</label>
                             <input type="text" name="command" class="form-control" id="commandId"
                                 aria-describedby="commandHelp" value="{{this.profile.command}}">
                             <div id="commandHelp" class="form-text">Можно не заполнять. По умолчанию - ffmpeg.
                             </div>
                         </div>
                         <div class="mb-3">
-                            <label for="paramsId" class="form-label">Параметры ffmpeg</label>
+                            <label for="paramsId" class="form-label">Параметры FFmpeg</label>
                             <textarea name="params" class="form-control" id="paramsId"
                                 rows="4">{{this.profile.params}}</textarea>
-                            <div id="commandHelp" class="form-text">ВАЖНО! Должны присутствовать маркеры переменных
+                            <div class="form-text">Обязательные маркеры:
                                 \{{input}} и \{{output}}
                             </div>
 
@@ -63,7 +62,6 @@
                         <button type="submit" class="btn btn-light">отмена</button>
                     </form>
             </div>
-            <div class="col-4"></div>
         </div>
     </div>
 

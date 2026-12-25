@@ -63,8 +63,8 @@ function switchInputUriStatus() {
 
 function addEmptyInput(inputData, isEmpty = false) {
 
-    let uriInput = $('<input>').attr({ type: 'text', name: `inputs[${globalInputsIndex}][uri]`, placeholder: "http или multicast URL" }).addClass("form-control").on('keyup', inputChangeText).val(inputData.uri)
-    let checkBoxHtml = $('<input>').attr({ type: 'checkbox', name: `inputs[${globalInputsIndex}][isActive]`, placeholder: "http или multicast URL" }).addClass("form-check-input mt-0").change(switchInputUriStatus)
+    let uriInput = $('<input>').attr({ type: 'text', name: `inputs[${globalInputsIndex}][uri]`, placeholder: "Адрес источника", 'aria-label':'Адрес источника' }).addClass("form-control").on('keyup', inputChangeText).val(inputData.uri)
+    let checkBoxHtml = $('<input>').attr({ type: 'checkbox', name: `inputs[${globalInputsIndex}][isActive]`, 'aria-label': 'Использовать источник' }).addClass("form-check-input mt-0").change(switchInputUriStatus)
     if (inputData.isActive || isEmpty) checkBoxHtml.prop('checked', true);
     else {
         if (!isEmpty) uriInput.prop('readonly', true);
@@ -75,12 +75,12 @@ function addEmptyInput(inputData, isEmpty = false) {
             $('<span></span>').addClass("input-group-text").html(globalInputsIndex),
             $('<input>').attr({ type: 'hidden', name: `inputs[${globalInputsIndex}][priority]` }),
             uriInput,
-            $('<div>').addClass('input-group-text').append(
+            $('<div>').addClass('input-group-text').attr('title','Использовать источник').append(
                 checkBoxHtml
             ),
-            $('<button>').attr({ type: 'button', name: 'inputUp' }).addClass("btn btn-outline-success").html("&#8593;").click(buttonClickUp),
-            $('<button>').attr({ type: 'button', name: 'inputDown' }).addClass("btn btn-outline-secondary").html("&#8595;").click(buttonClickDown),
-            $('<button>').attr({ type: 'button', name: 'inputDown' }).addClass("btn btn-outline-danger").html(
+            $('<button>').attr({ type: 'button', name: 'inputUp', title:'Повысить приоритет', 'aria-label':'Повысить приоритет' }).addClass("btn btn-outline-secondary").html("&#8593;").click(buttonClickUp),
+            $('<button>').attr({ type: 'button', name: 'inputDown', title:'Понизить приоритет', 'aria-label':'Понизить приоритет' }).addClass("btn btn-outline-secondary").html("&#8595;").click(buttonClickDown),
+            $('<button>').attr({ type: 'button', name: 'inputDel', title:'Удалить источник', 'aria-label':'Удалить источник' }).addClass("btn btn-outline-danger").html(
                 `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor"
                                         class="bi bi-trash" viewBox="0 0 16 16">
                                         <path

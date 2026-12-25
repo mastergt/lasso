@@ -4,17 +4,15 @@
 <main class="col-md-9 ms-sm-auto col-lg-10 px-md-4">
     <div
         class="d-flex justify-content-between flex-wrap flex-md-nowrap align-items-center pt-3 pb-2 mb-3 border-bottom">
-        <h1 class="h2">Профили ffmpeg:</h1>
+        <h1 class="h2">Профили FFmpeg</h1>
+        <a href="/profiles/create" class="btn btn-primary"><svg class="icon"><use href="#i-plus"/></svg>Добавить профиль</a>
     </div>
-    <form action="/profiles/create" method="GET">
-        <button class="btn btn-success">Добавить профиль</button>
-    </form>
     <div class="table-responsive">
-        <table class="table">
+        <table class="table profiles">
             <thead>
                 <tr>
                     <th scope="col">Название</th>
-                    <th scope="col"></th>
+                    <th scope="col" class="text-end">Действия</th>
                 </tr>
             </thead>
             <tbody>
@@ -24,7 +22,7 @@
                     <td>
                         <form action="/profiles/edit" class="d-inline">
                             <input type="hidden" name="name" value="{{this}}">
-                            <button type="submit" class="btn btn-primary">Редактировать</button>
+                            <button type="submit" class="btn btn-light">Редактировать</button>
                         </form>
                         <form action="/profiles/delete/unconfirm" method="POST" class="d-inline">
                             <input type="hidden" name="name" value="{{this}}">
@@ -33,7 +31,7 @@
                     </td>
 
                 </tr>
-                {{/each}}
+                {{else}}<tr><td colspan="2">Профилей пока нет.</td></tr>{{/each}}
             </tbody>
         </table>
     </div>

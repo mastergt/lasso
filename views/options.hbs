@@ -4,40 +4,32 @@
 <main class="col-md-9 ms-sm-auto col-lg-10 px-md-4">
     <div
         class="d-flex justify-content-between flex-wrap flex-md-nowrap align-items-center pt-3 pb-2 mb-3 border-bottom">
-        <h1 class="h2">Глобальные опции приложения:</h1>
+        <h1 class="h2">Настройки приложения</h1>
     </div>
-    <div class="card">
-        <div class="card-header">
-            Управление конфигурацией
+    <div class="card mb-4">
+        <div class="card-header d-flex align-items-center justify-content-between">
+            Конфигурация
+            <a href="/db.json" class="btn btn-light" download>Скачать резервную копию</a>
         </div>
         <div class="card-body">
             <p>Перед импортом остановите потоки. Файл JSON до 2 МиБ заменит настройки, потоки, профили и пользователей. Активные потоки из файла запустятся автоматически.</p>
             <form class="row g-3" enctype="multipart/form-data" method="POST" action="/upload/config" id="uploadConfigForm">
                 <div class="col-auto">
-                    <label for="staticEmail2" class="visually-hidden">Восстановить из архива</label>
-                    <input type="text" readonly class="form-control-plaintext" id="staticEmail2"
-                        value="Восстановить из архива">
-                </div>
-                <div class="col-auto">
+                    <label for="formFile" class="visually-hidden">Файл конфигурации</label>
                     <input class="form-control" type="file" id="formFile" name="file" accept=".json,application/json" required>
                 </div>
                 <div class="col-auto">
-                    <button type="submit" class="btn btn-primary mb-3">Восстановить</button>
+                    <button type="submit" class="btn btn-primary">Импортировать</button>
                 </div>
             </form>
-            <div class="row">
-                <div class="col-auto">
-                    <a href="db.json" class="btn btn-success mb-3" download>Скачать копию конфига</a>
-                </div>
-            </div>
         </div>
     </div>
-    <hr>
+    <section class="card"><div class="card-header">Управление потоками</div><div class="card-body">
     <div class="row">
         <div class="col-auto">
-            <div class="form-check">
+            <div class="form-check form-switch">
                 <input class="form-check-input" type="checkbox" value="" id="isAutostartStream">
-                <label class="form-check-label" for="flexCheckDefault">
+                <label class="form-check-label" for="isAutostartStream">
                     Автостарт новых потоков
                 </label>
             </div>
@@ -47,33 +39,34 @@
     <hr>
     <div class="row">
         <p>Выводить в лог каждый N-й отчёт о продвижении FFmpeg. Контроль вещания работает всегда.</p>
-        <div class="col-2">
-            <div class="input-group mb-3">
+        <div class="col-md-6">
+            <div class="input-group">
                 <div class="input-group-text">
                     <input class="form-check-input mt-0" type="checkbox" value="" id="isFfmpegLogParse"
-                        aria-label="Checkbox for following text input">
+                        aria-label="Включить журнал прогресса">
                 </div>
-                <input type="number" class="form-control" aria-label="Text input with checkbox" id="ffmpegLogInterval">
-                <button class="btn btn-primary" type="button" id="ffmpegLogIntButton" hidden="hidden">сохранить</button>
+                <input type="number" class="form-control" aria-label="Частота отчётов" id="ffmpegLogInterval">
+                <button class="btn btn-primary" type="button" id="ffmpegLogIntButton" hidden="hidden">Сохранить</button>
             </div>
         </div>
     </div>
     <hr>
     <div class="row">
         <p>Проверка включённых резервных источников FFprobe. Пауза между проходами в минутах (1–86400):</p>
-        <div class="col-2">
-            <div class="input-group mb-3">
+        <div class="col-md-6">
+            <div class="input-group">
                 <div class="input-group-text">
                     <input class="form-check-input mt-0" type="checkbox" value="" id="isFfprobeCheck"
-                        aria-label="Checkbox for following text input">
+                        aria-label="Проверять резервные источники">
                 </div>
-                <input type="number" class="form-control" aria-label="Text input with checkbox"
+                <input type="number" class="form-control" aria-label="Интервал в минутах"
                     id="ffprobeCheckInterval" min="1" max="86400" step="1" value="1">
-                <button class="btn btn-primary" type="button" id="ffprobeCheckButton" hidden="hidden">сохранить</button>
+                <button class="btn btn-primary" type="button" id="ffprobeCheckButton" hidden="hidden">Сохранить</button>
             </div>
         </div>
     </div>
+    </div></section>
 </main>
-{{> footer}}
 <script src='/js/jquery-3.7.1.min.js'></script>
 <script src='/js/options.js'></script>
+{{> footer}}

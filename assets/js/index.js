@@ -1,75 +1,88 @@
-$(document).ready(function () {
-    $('#mainTable').DataTable({
-        //disable sorting on last column
-        "columnDefs": [
-            { "orderable": false, "targets": 5 }
-        ],
-        "pageLength": 15,
-        language: {
-            zeroRecords: "Ничего не найдено",
-            search: "Фильтр:",
-
-            lengthMenu: "Afficher _MENU_ &eacute;l&eacute;ments",
-            info: "Найдено   _END_ из _TOTAL_ элементов",
-            infoEmpty: "Не найдено",
-            infoFiltered: "(Из _MAX_ всех элементов)",
-            infoPostFix: "",
-
-            //customize pagination prev and next buttons: use arrows instead of words
-            'paginate': {
-                'previous': '<span class="fa fa-chevron-left"></span>',
-                'next': '<span class="fa fa-chevron-right"></span>'
-            },
-            //customize number of elements to be displayed
-            "lengthMenu": 'Показывать <select class="form-control input-sm">' +
-                '<option value="15">15</option>' +
-                '<option value="30">30</option>' +
-                '<option value="45">45</option>' +
-                '<option value="50">50</option>' +
-                '<option value="100">100</option>' +
-                '<option value="-1">All</option>' +
-                '</select> строк'
-        }
-    })
-
-    let allStartButton = $('#allStartBtn');
-    let allStopButton = $('#allStopBtn');
-    let isProcessingGif = $('#isProcessing');
-    function run(action) {
-        allStartButton.prop("disabled", true);
-        allStopButton.prop("disabled", true);
-        isProcessingGif.removeAttr("hidden");
-        isProcessingGif.show();
-        $.ajax({
-            url: 'all/stream/' + action,
-            type: 'POST',
-            success: () => location.reload(),
-            error: xhr => alert(xhr.responseJSON?.message || 'Операция прервана. Проверьте состояние потоков.'),
-            complete: () => {
-                isProcessingGif.hide();
-                allStartButton.prop('disabled', false);
-                allStopButton.prop('disabled', false);
-            }
-        });
-    }
-    allStartButton.click(() => run('start'));
-    allStopButton.click(() => run('stop'));
+$(function () {
+  const rows = Array.from(document.querySelectorAll('#mainTable tbody tr'));
+  $('#runningCount').text(
+    rows.filter((row) => row.dataset.running === 'true').length,
+  );
+  $('#alertCount').text(
+    rows.filter((row) => row.dataset.alert === 'true').length,
+  );
+  $('#clientCount').text(
+    rows.reduce((total, row) => total + Number(row.dataset.clients || 0), 0),
+  );
+  for (const cell of document.querySelectorAll('[data-since]')) {
+    if (!cell.dataset.since) continue;
+    const seconds = Math.max(
+      0,
+      Math.floor(Date.now() / 1000) - Number(cell.dataset.since),
+    );
+    cell.textContent =
+      'В эфире: ' +
+      (seconds >= 86400 ? Math.floor(seconds / 86400) + ' д. ' : '') +
+      [
+        Math.floor(seconds / 3600) % 24,
+        Math.floor(seconds / 60) % 60,
+        seconds % 60,
+      ]
+        .map((n) => String(n).padStart(2, '0'))
+        .join(':');
+  }
+  const buttons = $('#allStartBtn, #allStopBtn');
+  buttons.on('click', function () {
+    const action = this.id === 'allStartBtn' ? 'start' : 'stop';
+    buttons.prop('disabled', true);
+    $('#isProcessing').prop('hidden', false);
+    $.ajax({
+      url: '/all/stream/' + action,
+      type: 'POST',
+      success: () => location.reload(),
+      error: (xhr) =>
+        alert(
+          xhr.responseJSON?.message ||
+            'Операция прервана. Проверьте состояние потоков.',
+        ),
+      complete: () => {
+        $('#isProcessing').prop('hidden', true);
+        buttons.prop('disabled', false);
+      },
+    });
+  });
+  const table = $('#mainTable').DataTable({
+    autoWidth: false,
+    columnDefs: [{ orderable: false, searchable: false, targets: -1 }],
+    pageLength: 15,
+    lengthMenu: [15, 30, 45, 50, 100, { label: 'Все', value: -1 }],
+    layout: { topStart: 'search', topEnd: 'pageLength' },
+    language: {
+      emptyTable: 'Потоков пока нет',
+      zeroRecords: 'Нет совпадений',
+      search: 'Поиск',
+      searchPlaceholder: 'Канал, профиль, статус…',
+      lengthMenu: 'На странице _MENU_',
+      info: '_START_–_END_ из _TOTAL_',
+      infoEmpty: 'Нет записей',
+      infoFiltered: '(всего _MAX_)',
+      aria: {
+        paginate: {
+          first: 'Первая',
+          previous: 'Назад',
+          next: 'Далее',
+          last: 'Последняя',
+        },
+      },
+    },
+  });
+  const column = $('#sortColumn'),
+    direction = $('#sortDirection');
+  column.on('change', () => table.order([Number(column.val()), 'asc']).draw());
+  direction.on('click', () => {
+    const order = table.order()[0];
+    table
+      .order([Number(column.val()), order?.[1] === 'asc' ? 'desc' : 'asc'])
+      .draw();
+  });
+  table.on('order', () => {
+    const order = table.order()[0];
+    column.val(order?.[0] ?? 0);
+    direction.text(order?.[1] === 'desc' ? '↓' : '↑');
+  });
 });
-
-
-
-var getUrlParameter = function getUrlParameter(sParam) {
-    var sPageURL = window.location.search.substring(1),
-        sURLVariables = sPageURL.split('&'),
-        sParameterName,
-        i;
-
-    for (i = 0; i < sURLVariables.length; i++) {
-        sParameterName = sURLVariables[i].split('=');
-
-        if (sParameterName[0] === sParam) {
-            return sParameterName[1] === undefined ? true : decodeURIComponent(sParameterName[1]);
-        }
-    }
-    return false;
-};

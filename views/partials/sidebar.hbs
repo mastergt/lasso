@@ -1,43 +1,14 @@
-<div class="container-fluid">
-    <div class="row">
-        <nav id="sidebarMenu" class="col-md-3 col-lg-2 d-md-block bg-light sidebar collapse">
-            <div class="position-sticky pt-3">
-                <ul class="nav flex-column">
-                    <li class="nav-item">
-                        {{!-- active --}}
-                        <a class="nav-link" aria-current="page" href="/">
-                            <span data-feather="home"></span>
-                            Видео потоки
-                        </a>
-                    </li>
-                    {{#if isAdmin}}
-                    <li class="nav-item">
-                        <a class="nav-link" href="/profiles">
-                            <span data-feather="file"></span>
-                            профили ffmpeg
-                        </a>
-                    </li>
-                    {{/if}}
-                    <li class="nav-item">
-                        <a class="nav-link" href="/stats">
-                            <span data-feather="file"></span>
-                            Состояние и GPU
-                        </a>
-                    </li>
-                    {{#if isAdmin}}
-                    <li class="nav-item">
-                        <a class="nav-link" href="/journal">Журнал действий</a>
-                    </li>
-                    <li class="nav-item">
-                        <a class="nav-link" href="/streaming">web-сервер стримминга</a>
-                    </li>
-                    <li class="nav-item">
-                        <a class="nav-link" href="/options">
-                            <span data-feather="file"></span>
-                            опции приложения
-                        </a>
-                    </li>
-                    {{/if}}
-                </ul>
-            </div>
-        </nav>
+<nav id="sidebarMenu" class="sidebar collapse" aria-label="Основное меню">
+    <div class="nav-caption">Вещание</div>
+    <a href="/"><svg class="icon"><use href="#i-video"/></svg>Видеопотоки</a>
+    {{#if isAdmin}}
+    <a href="/profiles"><svg class="icon"><use href="#i-sliders"/></svg>Профили FFmpeg</a>
+    <a href="/streaming"><svg class="icon"><use href="#i-server"/></svg>web-сервер стримминга</a>
+    {{/if}}
+    <div class="nav-caption">Система</div>
+    <a href="/stats"><svg class="icon"><use href="#i-pulse"/></svg>Состояние и GPU</a>
+    {{#if isAdmin}}
+    <a href="/journal"><svg class="icon"><use href="#i-log"/></svg>Журнал действий</a>
+    <a href="/options"><svg class="icon"><use href="#i-settings"/></svg>Настройки</a>
+    {{/if}}
+</nav>

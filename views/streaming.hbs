@@ -4,7 +4,7 @@
 <main class="col-md-9 ms-sm-auto col-lg-10 px-md-4">
   <h1 class="h2 pt-3 pb-2 border-bottom">web-сервер стримминга</h1>
   <div class="card my-3"><div class="card-body">
-    <div class="d-flex flex-wrap gap-2 align-items-center">
+    <div class="server-status d-flex flex-wrap gap-2 align-items-center">
       <strong id="state" class="me-auto">Загрузка…</strong>
       <button class="btn btn-outline-primary" id="restart" disabled>Перезапустить HTTP</button>
       <button class="btn btn-outline-danger" id="stop" disabled>Остановить HTTP</button>
@@ -14,6 +14,7 @@
   <div id="pending" class="alert alert-warning" hidden>Есть неприменённые настройки. Чтобы применить их, нажмите «Сохранить и применить».</div>
   <div id="error" class="alert alert-danger" role="alert" hidden></div>
   <div id="message" role="status" class="mb-2"></div>
+  <div class="settings-panel mb-4">
   <div class="nav nav-tabs mb-3" role="tablist">
     <button class="nav-link active" data-bs-toggle="tab" data-bs-target="#broadcast">HTTP-вещание</button>
     <button class="nav-link" data-bs-toggle="tab" data-bs-target="#access">Контроль доступа</button>
@@ -53,15 +54,16 @@
     </div>
     <div class="alert alert-warning mt-3" id="warning" hidden></div>
     <p class="form-text">При сохранении лимиты, доступ и плейлист меняются сразу. Лишние и запрещённые подключения будут закрыты.</p>
-    <div class="d-flex flex-wrap gap-2 mb-4">
+    <div class="toolbar">
       <button class="btn btn-primary" value="apply">Сохранить и применить</button>
       <button class="btn btn-outline-primary" value="save">Сохранить</button>
       <button class="btn btn-light" type="button" id="cancel">Отменить</button>
     </div>
   </fieldset>
   </form>
+  </div>
   <h2 class="h5">Каналы HTTP</h2>
   <div class="table-responsive"><table class="table"><thead><tr><th>Канал</th><th>Адрес</th><th>Клиенты</th><th>Вход, Мбит/с</th><th>HTTP, Мбит/с</th></tr></thead><tbody id="channels"></tbody></table></div>
 </main>
-{{> footer}}
 <script src="/js/streaming.js"></script>
+{{> footer}}

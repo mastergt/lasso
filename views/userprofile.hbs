@@ -1,67 +1,26 @@
 {{> header}}
 {{> navbar}}
 {{> sidebar}}
-<main class="col-md-9 ms-sm-auto col-lg-10 px-md-4">
-    <div
-        class="d-flex justify-content-between flex-wrap flex-md-nowrap align-items-center pt-3 pb-2 mb-3 border-bottom">
-        <h1 class="h2">Профиль пользователя: {{username}}</h1>
-
-    </div>
-    <p>Роль: <b>{{role}}</b></p>
-    {{#if hasPassword}}
-    <div class="container">
-        {{#if this.error}}
-        <div class="row">
-            <div class="col-8">
-                <div class="alert alert-danger" role="alert">
-                    {{error}}
-                </div>
-            </div>
-        </div>
+<main class="workspace">
+    <h1>Профиль пользователя</h1>
+    <section class="card compact"><div class="card-body">
+        <h2 class="h5">{{username}}</h2>
+        <div class="text-muted">Роль: {{role}}</div>
+        {{#if hasPassword}}
+        <hr>
+        {{#if error}}<div class="alert alert-danger" role="alert">{{error}}</div>{{/if}}
+        {{#if success}}<div class="alert alert-success" role="alert">{{success}}</div>{{/if}}
+        <form method="POST" action="/auth/password/update">
+            <input type="hidden" name="username" value="{{username}}">
+            <label for="oldpassId">Текущий пароль</label>
+            <input type="password" class="form-control mb-3" id="oldpassId" name="oldpass" autocomplete="current-password" required>
+            <label for="newpassId">Новый пароль</label>
+            <input type="password" class="form-control mb-3" id="newpassId" name="newpass" autocomplete="new-password" required>
+            <label for="passconfirmId">Подтвердите пароль</label>
+            <input type="password" class="form-control mb-4" id="passconfirmId" name="passconfirm" autocomplete="new-password" required>
+            <button type="submit" class="btn btn-primary">Сменить пароль</button>
+        </form>
         {{/if}}
-        {{#if this.success}}
-        <div class="row">
-            <div class="col-8">
-                <div class="alert alert-success" role="alert">
-                    {{success}}
-                </div>
-            </div>
-        </div>
-        {{/if}}
-        <div class="row">
-            <div class="col-8">
-                <form method="POST" action="/auth/password/update">
-                    <div class="row g-3">
-                        <div class="col-auto">
-                            <label for="staticEmail2" class="visually-hidden">Email</label>
-                            <input type="hidden" class="form-control" id="usernameId" name="username"
-                                value="{{username}}">
-                            <input type="password" class="form-control" id="oldpassId" name="oldpass"
-                                placeholder="Старый пароль">
-                        </div>
-                        <hr>
-                    </div>
-                    <div class="row g-3">
-                        <div class="col-auto">
-                            <label for="staticEmail2" class="visually-hidden">Email</label>
-                            <input type="password" class="form-control" id="newpassId" name="newpass"
-                                placeholder="Новый пароль">
-                        </div>
-                        <div class="col-auto">
-                            <label for="inputPassword2" class="visually-hidden">Пароль</label>
-                            <input type="password" class="form-control" id="passconfirmId" name="passconfirm"
-                                placeholder="Подтверждение пароля">
-                        </div>
-                        <div class="col-auto">
-                            <button type="submit" class="btn btn-primary mb-3">Сменить пароль</button>
-                        </div>
-                    </div>
-                </form>
-            </div>
-            <div class="col-4"></div>
-        </div>
-    </div>
-
-    {{/if}}
+    </div></section>
 </main>
 {{> footer}}

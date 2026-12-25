@@ -4,24 +4,25 @@
 
 <main class="col-md-9 ms-sm-auto col-lg-10 px-md-4">
 
-    <div
-        class="d-flex justify-content-between flex-wrap flex-md-nowrap align-items-center pt-3 pb-2 mb-3 border-bottom">
-
+    <div class="page-head">
+        <h1>{{number}} · {{name}}</h1>
+        <div class="toolbar">
+            <a href="/" class="btn btn-light">Все потоки</a>
+            {{#if isAdmin}}<a href="/streams/edit?number={{number}}" class="btn btn-primary">Редактировать</a>{{/if}}
+        </div>
     </div>
     <ul id='messages'></ul>
     <div class="container">
         <div class="row">
             <div class="col">
-                <div class="alert alert-secondary" role="alert">
-                    Состояние входных URI стрима: <b>{{this.name}}</b>
-                </div>
                 {{> outputs}}
                 <div id="outputError" class="text-danger" hidden>Не удалось обновить состояние выходов. Показаны последние данные.</div>
-                <table class="table">
+                <h2 class="h5 mt-4 mb-3">Источники</h2>
+                <table class="table sources">
                     <thead>
                         <tr>
                             <th scope="col">#</th>
-                            <th scope="col">Входной URI</th>
+                            <th scope="col">Адрес источника</th>
                             <th scope="col">Состояние источника</th>
                             <th scope="col">Переключение (UTC)</th>
                             {{#if isAdmin}}
@@ -47,8 +48,7 @@
                             {{#if @root.isAdmin}}
                             {{#if this.buttonDisabled}}
                             <td><button type="submit" class="btn btn-success btn-sm" disabled>Переключить</button></td>
-                            <td><button type="submit" class="btn btn-success btn-sm" disabled>Запланировать
-                                    переключение</button>
+                            <td><button type="submit" class="btn btn-success btn-sm" disabled>По времени</button>
                             </td>
                             {{else}}
                             <td><form action="/streams/switch" method="POST">
@@ -58,8 +58,7 @@
                                 <button type="submit" class="btn btn-warning btn-sm">Переключить</button>
                             </form></td>
                             <td><button name="shedule" class="btn btn-success btn-sm" data-bs-toggle="modal"
-                                    data-bs-target="#switchModal" data-number="{{../number}}" data-uri="{{this.uri}}">Запланировать
-                                    переключение </button>
+                                    data-bs-target="#switchModal" data-number="{{../number}}" data-uri="{{this.uri}}">По времени</button>
                             </td>
                             {{/if}}
                             {{/if}}
@@ -107,54 +106,19 @@
             {{/if}}
         </div>
 
-        <div class="row">
-            <div class="col">
-                <div class="alert alert-secondary" role="alert">
-                    Запрос логов по потоку: <b>{{this.name}}</b>
-                </div>
-            </div>
-
-        </div>
-
-        <div class="row">
-            <div class="col">
-                <button type="submit" id='stopButton' class="btn btn-danger">Остановить запрос логов</button>
-                <button type="submit" id='startButton' class="btn btn-success">Запустить запрос логов</button>
-            </div>
-            <div class="col">
-                {{#if canOperate}}
-                <button type="submit" id='restartButton' class="btn btn-warning">Рестарт потока</button>
-                {{/if}}
-            </div>
-            <div class="col"></div>
-            <div class="col"></div>
-        </div>
-        <div class="row">
-            <br>
-        </div>
-        <div class="row">
-            <div class="col">
-                <div id="logs" class="window-fixed"></div>
+        <div class="page-head mt-4 mb-3">
+            <h2 class="h5 mb-0">Журнал FFmpeg</h2>
+            <div class="toolbar">
+                <button type="button" id="stopButton" class="btn btn-light">Приостановить журнал</button>
+                <button type="button" id="startButton" class="btn btn-light">Возобновить журнал</button>
+                {{#if canOperate}}<button type="button" id="restartButton" class="btn btn-warning">Рестарт потока</button>{{/if}}
             </div>
         </div>
-    </div>
-
-
+        <div id="logs"></div>
     </div>
 </main>
-<div>
-
-</div>
-{{> footer}}
 <script src='/js/socket.io.js'></script>
 <script src='/js/jquery-3.7.1.min.js'></script>
 <script src='/js/streamlogs.js'></script>
 <script src='/js/outputs.js'></script>
-<style>
-    .window-fixed {
-        background-color: rgba(232, 242, 246, 0.619);
-        width: 90%;
-        height: 800px;
-        overflow: scroll;
-    }
-</style>
+{{> footer}}
