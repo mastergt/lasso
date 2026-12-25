@@ -3,6 +3,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { parseArgs } = require('node:util');
 const { createInterface } = require('node:readline/promises');
+const { install, elevate } = require('./service-install.cjs');
 
 const root = path.resolve(__dirname, '..');
 const formats = new Map([
@@ -10,12 +11,28 @@ const formats = new Map([
   ['openrc', 'lasso-core'],
   ['bash', 'start-lasso-core.sh'],
 ]);
-const help = `npm run core:service -- [--type systemd|openrc|bash] [--user USER] [--dir /путь/к/lasso] [--force]
+const help = `npm run core:service -- [--type systemd|openrc|bash] [--user USER] [--dir /путь/к/lasso] [--generate-only] [--force]
 Без --type: автоопределение на текущей машине, при необходимости — выбор.
---user: пользователь NestJS (по умолчанию текущий, для root укажите явно).
+systemd/OpenRC: установка, автозапуск и старт службы от root или через sudo.
+--user: пользователь NestJS (рекомендуется lasso). Если его нет, установщик создаст системную учётную запись.
 --dir: абсолютный каталог проекта на целевой машине.
---force: заменить только сгенерированный файл в generated-services/.
-Установка и запуск не выполняются.`;
+--generate-only: только создать файл в generated-services/ без установки и создания пользователя.
+--force: разрешить замену отличающегося файла без вопроса.
+--type bash: только создать скрипт для ручного запуска.`;
+
+async function ask(prompt) {
+  const rl = createInterface({ input: process.stdin, output: process.stdout });
+  try {
+    return (await rl.question(prompt)).trim();
+  } finally {
+    rl.close();
+  }
+}
+async function confirm(prompt) {
+  if (!process.stdin.isTTY)
+    throw Error(`${prompt} Для подтверждения без терминала укажите --force.`);
+  return /^(да|д|yes|y)$/i.test(await ask(`${prompt} [д/Н] `));
+}
 
 function detect(pid1, exists = fs.existsSync) {
   if (pid1 === 'systemd') return 'systemd';
@@ -165,15 +182,53 @@ async function main() {
       type: { type: 'string' },
       user: { type: 'string' },
       dir: { type: 'string' },
+      'generate-only': { type: 'boolean' },
       force: { type: 'boolean' },
       help: { type: 'boolean', short: 'h' },
     },
   });
   if (values.help) return console.log(help);
   const type = values.type ?? (await choose());
-  const user = values.user ?? os.userInfo().username;
+  if (!formats.has(type))
+    throw Error('Допустимые --type: systemd, openrc, bash.');
+  const generate = values['generate-only'] || type === 'bash';
+  const privileged = process.geteuid() === 0;
+  if (!generate && !privileged) {
+    if (
+      !process.stdin.isTTY ||
+      !(await confirm('Для установки нужны права root. Продолжить через sudo?'))
+    ) {
+      throw Error(
+        'Запустите npm run core:service от root или через sudo. Для генерации без установки добавьте -- --generate-only.',
+      );
+    }
+  }
+  let user = values.user;
+  if (user === undefined) {
+    if (generate && !privileged) user = os.userInfo().username;
+    else if (process.stdin.isTTY) {
+      console.log(
+        'Ядро и NestJS должны работать от одного пользователя. Рекомендуется lasso.',
+      );
+      if (!generate)
+        console.log('Отсутствующий пользователь будет создан как системный.');
+      user = (await ask('Пользователь службы [lasso]: ')) || 'lasso';
+    } else throw Error('Без терминала укажите --user, например --user lasso.');
+  }
   const dir = values.dir ?? root;
   const { text, socket, instructions } = render(type, user, dir);
+  if (!generate) {
+    if (!privileged) return elevate(type, user, dir, values.force);
+    console.log(`Установка: ${type} · пользователь ${user} · ${dir}`);
+    if (
+      await install({ type, user, dir, text, force: values.force, confirm })
+    ) {
+      console.log(
+        `\nВ .env для NestJS:\nhttpEngine=rust\ncoreSocket=${socket}\n\nЗапускайте NestJS от ${user}. Первый переход выполняйте в окно обслуживания.`,
+      );
+    }
+    return;
+  }
   const file = save(type, text, values.force);
   console.log(`Создан ${file}\nПользователь: ${user}\nКаталог: ${dir}
 

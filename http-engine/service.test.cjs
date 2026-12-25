@@ -5,6 +5,7 @@ const path = require('node:path');
 const { tmpdir } = require('node:os');
 const { execFileSync } = require('node:child_process');
 const { detect, render, save } = require('./service.cjs');
+const { install, account } = require('./service-install.cjs');
 
 test('running init takes precedence over runtime markers', () => {
   assert.equal(
@@ -89,4 +90,118 @@ test('refuses overwrite by default and replaces a symlink without following it',
   assert.equal(fs.readFileSync(other, 'utf8'), 'original');
   assert.equal(fs.readFileSync(name, 'utf8'), 'new');
   assert.ok(fs.statSync(name).mode & 0o100);
+});
+
+// All privileged operations are simulated. The actual service files are
+// written under a fresh private directory and never touch the host's /etc.
+function fixture(t, type) {
+  const base = fs.mkdtempSync(path.join(tmpdir(), 'lasso-install-'));
+  t.after(() => fs.rmSync(base, { recursive: true, force: true }));
+  const dir = path.join(base, 'app');
+  const release = path.join(dir, 'http-engine/target/release');
+  fs.mkdirSync(release, { recursive: true });
+  for (const name of ['lasso-core', 'lasso-http'])
+    fs.writeFileSync(path.join(release, name), '', { mode: 0o755 });
+  const file = path.join(
+    base,
+    type === 'systemd'
+      ? 'systemd/system/lasso-core.service'
+      : 'init.d/lasso-core',
+  );
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const calls = [];
+  let created = false,
+    active = false;
+  const sys = {
+    log: () => {},
+    base,
+    find: (name) => '/usr/bin/' + name,
+    run: (name, args) => {
+      calls.push([name, ...args].join(' '));
+      if (name === 'getent')
+        return created
+          ? {
+              status: 0,
+              stdout: 'lasso:x:987:987::/nonexistent:/sbin/nologin\n',
+            }
+          : { status: 2 };
+      if (name === 'useradd') created = true;
+      if (args.includes('start')) active = true;
+      if (args.includes('status') || args.includes('is-active'))
+        return { status: active ? 0 : 3 };
+      return { status: 0 };
+    },
+  };
+  const options = {
+    type,
+    user: 'lasso',
+    dir,
+    text: render(type, 'lasso', dir).text,
+    confirm: async () => false,
+  };
+  return { options, sys, file, calls };
+}
+
+for (const type of ['systemd', 'openrc']) {
+  test(`${type}: creates a missing account, installs, enables and starts only once`, async (t) => {
+    const { options, sys, file, calls } = fixture(t, type);
+    await install(options, sys);
+    assert.equal(fs.readFileSync(file, 'utf8'), options.text);
+    assert.equal(
+      fs.statSync(file).mode & 0o777,
+      type === 'systemd' ? 0o644 : 0o755,
+    );
+    assert.ok(
+      calls.includes(
+        type === 'systemd'
+          ? 'systemctl enable lasso-core'
+          : 'rc-update add lasso-core default',
+      ),
+    );
+    await install(options, sys);
+    assert.equal(
+      calls.filter((s) => s.startsWith('useradd --system')).length,
+      1,
+    );
+    assert.equal(calls.filter((s) => s.split(' ').includes('start')).length, 1);
+    assert.ok(!calls.some((s) => /\b(restart|stop)\b/.test(s)));
+  });
+}
+test('replacement requires consent and preserves the previous service', async (t) => {
+  const { options, sys, file, calls } = fixture(t, 'systemd');
+  fs.writeFileSync(file, 'previous');
+  assert.equal(await install(options, sys), false);
+  assert.equal(calls.length, 0);
+  await install({ ...options, force: true }, sys);
+  const backup = fs.readdirSync(sys.base).find((s) => s.includes('.bak-'));
+  assert.equal(
+    fs.readFileSync(path.join(sys.base, backup), 'utf8'),
+    'previous',
+  );
+});
+test('rejects aliases of UID zero and does not create an account on lookup errors', () => {
+  assert.throws(
+    () =>
+      account('admin', () => ({
+        status: 0,
+        stdout: 'admin:x:0:0::/:/bin/bash',
+      })),
+    /UID/,
+  );
+  assert.throws(
+    () =>
+      account('stream', () => {
+        throw Error('NSS error');
+      }),
+    /NSS error/,
+  );
+});
+test('missing binary fails before creating a user or writing a service', async (t) => {
+  const { options, sys, file, calls } = fixture(t, 'openrc');
+  fs.unlinkSync(
+    path.join(options.dir, 'http-engine/target/release/lasso-http'),
+  );
+  await assert.rejects(install(options, sys), /cargo build/);
+  assert.equal(calls.length, 0);
+  assert.equal(fs.existsSync(file), false);
 });
