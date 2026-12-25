@@ -8,6 +8,7 @@ default-run = "lasso-http"
 
 [dependencies]
 libc = "0.2"
+socket2 = "0.6"
 httparse = "1"
 ipnet = "2"
 serde = { version = "1", features = ["derive"] }

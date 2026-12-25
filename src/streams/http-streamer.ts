@@ -45,6 +45,7 @@ export class HttpStreamer {
   private error = '';
   private recovery?: Snapshot['recovery'];
   private reserve?: Snapshot['reserve'];
+  private calendarError = false;
   constructor(
     private readonly db: DbService,
     private readonly config: ConfigService,
@@ -78,6 +79,7 @@ export class HttpStreamer {
     if (this.closing || this.syncing) return;
     this.recovery = snapshot?.recovery;
     this.reserve = snapshot?.reserve;
+    this.calendarError = !!snapshot?.calendarError;
     if (!snapshot) {
       this.started = 0;
       this.coreReports.clear();
@@ -467,6 +469,7 @@ export class HttpStreamer {
       error: this.error,
       recovery: this.recovery,
       reserve: this.reserve,
+      calendarError: this.calendarError,
       pending:
         settings.enabled !== this.running ||
         (settings.enabled &&

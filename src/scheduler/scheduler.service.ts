@@ -138,7 +138,13 @@ export class SchedulerService {
           if (Date.now() < due) return arm(due - Date.now());
           this.service
             .executeSwitch(number, next.uri, at, due <= this.restoredAt)
-            .then(() => {
+            .then((result) => {
+              if (
+                result === false &&
+                !this.closing &&
+                this.switches.get(number) === timer
+              )
+                return arm(1000);
               if (this.switches.get(number) === timer)
                 this.switches.delete(number);
             })

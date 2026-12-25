@@ -1,3 +1,5 @@
+#[path = "../core/calendar.rs"]
+mod calendar;
 #[path = "../core/http.rs"]
 mod http;
 #[path = "../core/process.rs"]
@@ -25,6 +27,7 @@ use tokio::{
 type Shared = Rc<RefCell<State>>;
 #[derive(Default)]
 struct State {
+    calendar: calendar::Calendar,
     scheduler: process::reserve::Scheduler,
     streams: BTreeMap<u64, process::Channel>,
     web: http::Http,
@@ -81,7 +84,12 @@ async fn request(
         }
         let s = state.borrow();
         let streams: Vec<_> = s.streams.values().map(|c| c.status()).collect();
-        json!({"streams":streams,"http":s.web.status(),"recovery":store.status(),"reserve":s.scheduler.status()})
+        let results = if lock.try_lock().is_ok() {
+            s.calendar.results()
+        } else {
+            vec![]
+        };
+        json!({"streams":streams,"http":s.web.status(),"recovery":store.status(),"reserve":s.scheduler.status(),"calendar":results,"corePid":std::process::id()})
     } else {
         let _guard = timeout(Duration::from_secs(4), lock.lock()).await?;
         // Persist stop intent first: a confirmed stop must survive power loss.
@@ -95,8 +103,14 @@ async fn request(
             }
             _ => None,
         };
-        let result = if stopping.is_some() && store.save(&state, stopping).await.is_err() {
+        let mut result = if stopping.is_some() && store.save(&state, stopping).await.is_err() {
             Err(invalid())
+        } else if op == "calendar" {
+            state
+                .borrow_mut()
+                .calendar
+                .sync(&req["tasks"])
+                .map(|_| json!({"ok":true}))
         } else if op == "http" {
             http::change(&state, &req).await
         } else if id > 0 {
@@ -105,7 +119,9 @@ async fn request(
             Err(invalid())
         };
         if result.is_ok() {
-            let _ = store.save(&state, None).await;
+            if store.save(&state, None).await.is_err() && op == "calendar" {
+                result = Err(invalid());
+            }
         } else if stopping.is_some() {
             store.dirty()
         }
@@ -153,6 +169,7 @@ async fn run(path: PathBuf, storage: Option<PathBuf>) -> io::Result<()> {
         tokio::select! {
             _=tick.tick()=>{
                 if process::tick(&state){store.dirty()}
+                calendar::tick(&state,&lock,&store);
                 process::reserve::tick(&state,&lock,&store);
                 http::tick(&state,lock.clone());
             }

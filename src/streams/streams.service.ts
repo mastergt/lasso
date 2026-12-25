@@ -59,6 +59,7 @@ export class StreamsService {
   ) {
     this.db.isDbReady.once('yes', this.ready);
     if (core?.path) core.settings = () => this.db.storage.getData('/settings');
+    if (core?.path) core.streams = () => this.findAllStreams();
     this.eventService.eventPipe.on('configUpd', this.configure);
     this.eventService.eventPipe.on('brokenStreamInput', this.broken);
     this.eventService.eventPipe.on('cycleRestart', this.cycle);
@@ -741,7 +742,9 @@ export class StreamsService {
         }
         input.scheduled = { at };
       }
-      return this.saveStream(stream);
+      const saved = await this.saveStream(stream);
+      if (this.core?.path) await this.core.syncCalendar();
+      return saved;
     });
   }
 
@@ -768,6 +771,36 @@ export class StreamsService {
       )
         return;
       const engine = this.findRunningStream(number);
+      if (this.core?.path) {
+        const snapshot = await this.core.call<Snapshot>({ op: 'status' });
+        if (snapshot.calendar) {
+          const receipt = snapshot.calendar.find(
+            (t) => t.id === number && t.at === utcTime(at) && t.uri === uri,
+          );
+          if (!receipt) return { pending: true as const };
+          if (
+            ['started', 'priority', 'requested', 'failed'].includes(
+              receipt.status,
+            )
+          ) {
+            stream.inputs = [
+              target,
+              ...stream.inputs
+                .filter((i) => i !== target)
+                .sort((a, b) => a.priority - b.priority),
+            ];
+            stream.inputs.forEach((i, n) => (i.priority = n + 1));
+            if (stream.automation) stream.automation.paused = true;
+          }
+          target.scheduled = {
+            at,
+            status: receipt.status,
+            finishedAt: new Date(receipt.finishedAt).toISOString(),
+          };
+          await this.saveStream(stream);
+          return;
+        }
+      }
       const restart =
         stream.isActive &&
         engine?.stats.desiredRunning &&
@@ -801,6 +834,7 @@ export class StreamsService {
       };
     });
     if (!command) return;
+    if ('pending' in command) return false;
     let status: SwitchTask['status'] = 'failed';
     try {
       await command.done;

@@ -5,6 +5,7 @@ import { profileFixture, streamFixture } from '../../test/support/fixtures';
 import { AnalyserService } from '../streams/analyser.service';
 import { StreamsService } from '../streams/streams.service';
 import { SchedulerService } from './scheduler.service';
+import { MediaCore } from '../streams/media-core';
 
 describe('one-shot source switches', () => {
   const uri = streamFixture().inputs[1].uri;
@@ -35,6 +36,48 @@ describe('one-shot source switches', () => {
     scheduler = create();
   });
   afterEach(() => scheduler.onModuleDestroy());
+
+  it('reconciles an offline scheduled change once without a second FFmpeg command', async () => {
+    scheduler.onModuleDestroy();
+    const call = jest.fn().mockResolvedValue({ calendar: [] });
+    const core = {
+      path: '/private/core.sock',
+      call,
+      syncCalendar: jest.fn(),
+    } as unknown as MediaCore;
+    service = new StreamsService(
+      loggerStub(),
+      memory.db,
+      events,
+      undefined,
+      undefined,
+      undefined,
+      core,
+    );
+    scheduler = create();
+    const at = time(2000);
+    await service.setAutomation(1, true, uri);
+    await service.scheduleSwitch(1, uri, at);
+    await tick(2100);
+    expect(task().status).toBeUndefined();
+    call.mockResolvedValue({
+      calendar: [
+        {
+          id: 1,
+          uri,
+          at: Date.parse(at),
+          finishedAt: Date.now(),
+          status: 'started',
+        },
+      ],
+    });
+    await tick(1100);
+    expect(task().status).toBe('started');
+    expect(memory.saved().streams[0].automation.paused).toBe(true);
+    expect(memory.saved().streams[0].inputs[0].uri).toBe(uri);
+    await service.executeSwitch(1, uri, at, true);
+    expect(call.mock.calls).toEqual([[{ op: 'status' }], [{ op: 'status' }]]);
+  });
 
   it('restores a pending task and changes only priority for a stopped stream', async () => {
     const at = time(5000);

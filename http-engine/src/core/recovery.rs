@@ -13,6 +13,8 @@ const FILE: &str = "recovery.json";
 
 #[derive(Serialize, Deserialize)]
 struct Snapshot {
+    #[serde(default)]
+    calendar: Value,
     version: u32,
     http: Value,
     streams: Vec<Value>,
@@ -113,6 +115,7 @@ impl Store {
             Ok(None) => {}
             Ok(Some(snapshot)) => {
                 store.previous.replace(serde_json::to_vec(&snapshot)?);
+                state.borrow_mut().calendar.restore(snapshot.calendar);
                 for entry in &snapshot.streams {
                     if process::restore(state, entry).await.is_ok() {
                         store.restored.set(store.restored.get() + 1);
@@ -165,6 +168,7 @@ impl Store {
                 .map(|(_, c)| c.snapshot())
                 .collect();
             serde_json::to_vec(&Snapshot {
+                calendar: s.calendar.snapshot(),
                 version: 1,
                 http,
                 streams,

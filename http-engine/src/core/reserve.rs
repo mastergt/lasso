@@ -1,6 +1,8 @@
 use super::*;
 use serde::Serialize;
 use std::process::Stdio;
+#[path = "quality.rs"]
+mod quality;
 
 #[cfg(test)]
 mod tests {
@@ -52,6 +54,12 @@ const LIMIT: usize = 1024 * 1024;
 #[derive(Default, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Policy {
+    #[serde(default)]
+    monitor: bool,
+    #[serde(default)]
+    multicast: bool,
+    #[serde(default)]
+    limits: Option<quality::Limits>,
     refresh: u64,
     interval: u64,
     preferred: Option<String>,
@@ -61,15 +69,32 @@ pub struct Policy {
 
 #[derive(Default)]
 pub struct Checks {
+    quality_due: BTreeMap<usize, Instant>,
+    quality_confirmed: bool,
     pub policy: Policy,
     pub confirmed: bool,
     due: BTreeMap<usize, Instant>,
 }
 impl Checks {
+    pub fn pause(&mut self) {
+        self.reset_quality();
+        self.confirmed = false;
+        self.due.clear();
+        self.policy.preferred = None;
+        self.policy.interval = 0;
+        if let Some(limits) = self.policy.limits.as_mut() {
+            limits.pause()
+        }
+    }
+    pub fn reset_quality(&mut self) {
+        self.quality_due.clear();
+        self.quality_confirmed = false;
+    }
     pub fn restore(value: &Value) -> Self {
         let policy = serde_json::from_value::<Policy>(value.clone())
             .ok()
             .filter(|p| p.refresh <= 86400 && p.interval <= 1440)
+            .filter(|p| p.limits.as_ref().is_none_or(quality::Limits::valid))
             .unwrap_or_default();
         Self {
             policy,
@@ -107,7 +132,10 @@ pub fn configure(state: &mut State, policies: &serde_json::Map<String, Value>) -
         let Some(value) = policies.get(&id.to_string()) else {
             continue;
         };
-        let next = Checks::restore(value);
+        let mut next = Checks::restore(value);
+        if state.calendar.paused(*id) {
+            next.pause()
+        }
         if next.policy != c.reserve.policy {
             c.reserve = next;
             changed = true;
@@ -214,6 +242,7 @@ impl Probe {
 }
 
 pub struct Scheduler {
+    quality: quality::Supervisor,
     last: Instant,
     jobs: Vec<Probe>,
     checks: u64,
@@ -223,6 +252,7 @@ pub struct Scheduler {
 impl Default for Scheduler {
     fn default() -> Self {
         Self {
+            quality: quality::Supervisor::default(),
             last: Instant::now(),
             jobs: Vec::new(),
             checks: 0,
@@ -233,9 +263,10 @@ impl Default for Scheduler {
 }
 impl Scheduler {
     pub fn status(&self) -> Value {
-        json!({"active":self.jobs.len(),"checks":self.checks,"returns":self.returns,"errors":self.errors})
+        json!({"active":self.jobs.len(),"checks":self.checks,"returns":self.returns,"errors":self.errors,"quality":self.quality.status()})
     }
     pub fn heartbeat(&mut self) {
+        self.quality.cancel();
         self.last = Instant::now();
         for job in &mut self.jobs {
             job.cancel()
@@ -252,18 +283,28 @@ pub fn tick(state: &Shared, lock: &Rc<Mutex<()>>, store: &Rc<recovery::Store>) {
     let Ok(_guard) = lock.try_lock() else { return };
     let mut s = state.borrow_mut();
     let State {
-        scheduler, streams, ..
+        scheduler,
+        streams,
+        calendar,
+        ..
     } = &mut *s;
     let online = scheduler.last.elapsed() < GRACE;
     if online
         && scheduler.jobs.is_empty()
-        && !streams
-            .values()
-            .any(|c| c.reserve.confirmed || !c.reserve.due.is_empty())
+        && !streams.values().any(|c| {
+            c.reserve.confirmed
+                || !c.reserve.due.is_empty()
+                || c.reserve.quality_confirmed
+                || !c.reserve.quality_due.is_empty()
+        })
     {
         return;
     }
-    let mut switch = None;
+    let mut switch = if online {
+        None
+    } else {
+        scheduler.quality.tick(streams, &scheduler.jobs, calendar)
+    };
     scheduler.jobs.retain_mut(|job| {
         if switch.is_some() {
             return true;
@@ -320,8 +361,9 @@ pub fn tick(state: &Shared, lock: &Rc<Mutex<()>>, store: &Rc<recovery::Store>) {
                     if c.reserve
                         .confirm(result == Some(true), start.elapsed(), now())
                         && switch.is_none()
+                        && !calendar.paused(job.id)
                     {
-                        switch = Some((job.id, l.pid, job.uri.clone()));
+                        switch = Some((job.id, l.pid, job.uri.clone(), false));
                     }
                 }
             }
@@ -331,21 +373,29 @@ pub fn tick(state: &Shared, lock: &Rc<Mutex<()>>, store: &Rc<recovery::Store>) {
     if online {
         for c in streams.values_mut() {
             c.reserve.confirmed = false;
+            c.reserve.quality_confirmed = false;
+            c.reserve.quality_due.clear();
             c.reserve.due.clear()
         }
         return;
     }
-    if let Some((id, pid, uri)) = switch {
+    if let Some((id, pid, uri, by_quality)) = switch {
         let (shared, store, lock) = (state.clone(), store.clone(), lock.clone());
         tokio::task::spawn_local(async move {
             let Ok(_guard) = lock.try_lock() else { return };
-            if shared.borrow().scheduler.last.elapsed() < GRACE {
+            if shared.borrow().scheduler.last.elapsed() < GRACE
+                || shared.borrow().calendar.paused(id)
+            {
                 return;
             }
             let req = json!({"op":"trial","pid":pid,"uri":uri});
             if change(&shared, id, &req).await.is_ok() {
-                shared.borrow_mut().scheduler.returns += 1;
-                eprintln!("lasso-core: autonomous return requested for channel {id}");
+                if by_quality {
+                    shared.borrow_mut().scheduler.quality.switches += 1
+                } else {
+                    shared.borrow_mut().scheduler.returns += 1;
+                }
+                eprintln!("lasso-core: autonomous switch requested for channel {id}, quality failover: {by_quality}");
                 let _ = store.save(&shared, None).await;
             }
         });
@@ -375,7 +425,8 @@ pub fn tick(state: &Shared, lock: &Rc<Mutex<()>>, store: &Rc<recovery::Store>) {
             continue;
         };
         let uri = &c.plan.inputs[index].uri;
-        if scheduler.jobs.iter().any(|j| j.id == id || j.uri == *uri) {
+        if scheduler.quality.busy(uri) || scheduler.jobs.iter().any(|j| j.id == id || j.uri == *uri)
+        {
             continue;
         }
         match Probe::start(c, index) {

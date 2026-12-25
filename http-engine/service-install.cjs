@@ -128,7 +128,15 @@ async function install({ type, user, dir, text, force, confirm }, sys = {}) {
   }
   if (!find('ffprobe'))
     log(
-      'Предупреждение: ffprobe не найден. Автономные проверки и возврат источников будут недоступны.',
+      'Предупреждение: ffprobe не найден. Автономные проверки FFprobe будут недоступны.',
+    );
+  if (!find('curl'))
+    log(
+      'Предупреждение: без curl недоступен автономный анализ HTTP(S) резервов.',
+    );
+  if (!fs.existsSync(path.join(dir, 'media-engine/target/release/lasso-media')))
+    log(
+      'Для автономного контроля качества соберите media-engine/target/release/lasso-media.',
     );
   const files = ['lasso-core', 'lasso-http'].map((n) =>
     path.join(dir, 'http-engine/target/release', n),

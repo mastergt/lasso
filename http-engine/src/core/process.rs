@@ -100,6 +100,15 @@ fn busy(output: &str, except: Option<u32>) -> io::Result<bool> {
     Ok(false)
 }
 impl Channel {
+    pub fn schedule_outcome(&self, uri: &str) -> &'static str {
+        if !self.plan.inputs.iter().any(|i| i.uri == uri && !i.broken) {
+            "unavailable"
+        } else if self.live.is_some() && self.plan.inputs[self.index].uri == uri {
+            "priority"
+        } else {
+            "requested"
+        }
+    }
     pub fn snapshot(&self) -> Value {
         let resume = if self.live.as_ref().is_some_and(|l| l.terminating.is_none()) {
             Some(self.index)
@@ -150,6 +159,7 @@ impl Channel {
     }
     fn launch(&mut self, state: &Shared, forced: Option<usize>) -> io::Result<()> {
         self.reserve.confirmed = false;
+        self.reserve.reset_quality();
         self.retry = None;
         let Some(index) = forced.or_else(|| self.plan.inputs.iter().position(|i| !i.broken)) else {
             self.retry = Some(Instant::now() + Duration::from_secs(60));
@@ -366,6 +376,40 @@ async fn stop(state: &Shared, id: u64) -> io::Result<()> {
 }
 pub async fn change(state: &Shared, id: u64, req: &Value) -> io::Result<Value> {
     apply(state, id, req, false).await
+}
+pub async fn scheduled(state: &Shared, id: u64, uri: &str, restart: bool) -> bool {
+    if restart && stop(state, id).await.is_err() {
+        return false;
+    }
+    let mut s = state.borrow_mut();
+    let Some(c) = s.streams.get_mut(&id) else {
+        return false;
+    };
+    let Some(index) = c.plan.inputs.iter().position(|i| i.uri == uri) else {
+        return false;
+    };
+    let old = c.index;
+    c.plan.inputs[..=index].rotate_right(1);
+    for (n, item) in c.plan.inputs.iter_mut().enumerate() {
+        item.priority = n as u64 + 1;
+    }
+    c.index = 0;
+    c.fallback = None;
+    c.reserve.pause();
+    if !restart {
+        return true;
+    }
+    c.stopping = false;
+    c.failures = 0;
+    c.recent.clear();
+    if old != index {
+        c.fallback = Some(if old < index { old + 1 } else { old })
+    }
+    if c.launch(state, Some(0)).is_err() {
+        c.schedule();
+        return false;
+    }
+    c.live.is_some()
 }
 pub async fn restore(state: &Shared, entry: &Value) -> io::Result<()> {
     let id = entry["plan"]["id"]

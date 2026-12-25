@@ -15,6 +15,7 @@ const { defaults } = require('../dist/streams/http-settings');
 const host = '127.0.0.1';
 const count = Number(process.argv[2] ?? 42);
 const seconds = Number(process.argv[3] ?? 5);
+const monitor = process.argv.includes('--media');
 const now = () => performance.now();
 
 async function listen(server) {
@@ -148,6 +149,10 @@ async function run() {
     }
     const elapsed = now() - t;
     const after = await status();
+    if (monitor) {
+      assert.equal(after.reserve.quality.outputs, count);
+      assert.equal(after.reserve.quality.errors, 0);
+    }
     if (failure) throw failure;
     assert.equal(after.streams.length, count);
     assert.equal(after.http.dropped, 0);
@@ -168,9 +173,12 @@ async function run() {
       udpMbps: rate(udp),
       httpMbps: rate(http),
       coreDroppedBytes: after.http.dropped,
+      monitored: after.reserve?.quality?.outputs,
     });
   }
   try {
+    if (monitor)
+      assert(seconds >= 35, 'Для --media нужен замер минимум 35 секунд');
     await mkdir(storage, { mode: 0o700 });
     const input = await listen(source);
     const probe = createServer();
@@ -282,6 +290,15 @@ async function run() {
           inputs: [{ uri, priority: 1, broken: false, args }],
         },
       });
+    }
+    if (monitor) {
+      const policies = Object.fromEntries(
+        channels.map((c) => [
+          c.id,
+          { refresh: 0, interval: 0, monitor: true, scheduled: [], inputs: [] },
+        ]),
+      );
+      await core.call({ op: 'status', controller: true, policies });
     }
     await measure('initial', begin, port);
     disconnect();

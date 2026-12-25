@@ -14,7 +14,7 @@ import { redact } from '../logger/redact';
 import { HttpSettings, livePath } from './http-settings';
 import { MediaMonitor } from './media-monitor';
 import { MediaPolicy } from './media-policy';
-import { Stream, FfmpegStats } from './stream.interface';
+import { Stream, FfmpegStats, SwitchTask } from './stream.interface';
 import type { RustHttp } from './rust-http';
 import {
   Settings,
@@ -23,7 +23,30 @@ import {
 } from '../options/options.interface';
 import { utcTime } from './switch-time';
 
-export function reservePolicy(stream: Stream, settings: Settings['settings']) {
+export function calendarTasks(streams: Stream[]) {
+  return streams.flatMap((s) =>
+    (s.inputs ?? []).flatMap((i) => {
+      const at = utcTime(i.scheduled?.at);
+      if (!i.scheduled || i.scheduled.status || !(at > 0)) return [];
+      return [
+        {
+          id: Number(s.number),
+          uri: i.uri,
+          at,
+          active: !!s.isActive,
+          available: !!i.isActive && !i.isBroken,
+        },
+      ];
+    }),
+  );
+}
+
+export function reservePolicy(
+  stream: Stream,
+  settings: Settings['settings'],
+  media = false,
+  multicast = false,
+) {
   const refresh = settings.refreshStreams;
   const quality = settings.reserveQuality;
   const minutes = Number(refresh?.interval);
@@ -39,11 +62,33 @@ export function reservePolicy(stream: Stream, settings: Settings['settings']) {
     active.some((i) => i.uri === selected.preferredUri)
       ? selected.preferredUri
       : undefined;
-  if (!interval && !preferred) return;
+  const monitor = media && !!(stream.httpEnabled || multicast);
+  const limits =
+    monitor &&
+    quality?.enabled &&
+    validReserveQuality(quality) &&
+    quality.channels.includes(stream.number)
+      ? {
+          interval: quality.interval,
+          seconds: quality.seconds,
+          minKbps: quality.minKbps,
+          maxCc: quality.maxCc,
+          maxPes: quality.maxPes,
+          failover: !!selected?.failover && !selected.paused,
+          preferred:
+            !selected?.paused && !preferred
+              ? selected?.preferredUri
+              : undefined,
+        }
+      : undefined;
+  if (!interval && !preferred && !monitor) return;
   return {
     refresh: interval,
     interval: preferred ? quality.interval : 0,
     preferred,
+    monitor,
+    multicast,
+    limits,
     inputs: active.map((i) => i.uri),
     scheduled: active
       .filter((i) => i.scheduled && !i.scheduled.status)
@@ -81,7 +126,29 @@ type Row = Pick<
   broken: string[];
 };
 export type Snapshot = {
-  reserve?: { active: number; checks: number; returns: number; errors: number };
+  corePid?: number;
+  calendar?: {
+    id: number;
+    uri: string;
+    at: number;
+    finishedAt: number;
+    status: SwitchTask['status'];
+  }[];
+  calendarError?: boolean;
+  reserve?: {
+    active: number;
+    checks: number;
+    returns: number;
+    errors: number;
+    quality?: {
+      outputs: number;
+      degraded: number;
+      checks: number;
+      eligible: number;
+      switches: number;
+      errors: number;
+    };
+  };
   streams: Row[];
   http: CoreHttp;
   recovery?: {
@@ -107,6 +174,12 @@ export class MediaCore {
   readonly engines = new Map<number, CoreEngine>();
   web?: (s?: Snapshot) => void;
   settings?: () => Promise<Settings['settings']>;
+  streams?: () => Promise<Stream[]>;
+  private readonly calendarQueue = new MutationQueue();
+  private calendarKey = '';
+  private corePid?: number;
+  private readonly media: boolean;
+  private readonly multicast: boolean;
   private timer?: NodeJS.Timeout;
   private pending = false;
   private closed = false;
@@ -114,6 +187,8 @@ export class MediaCore {
   online = false;
   constructor(config: ConfigService) {
     this.path = config.get('coreSocket');
+    this.media = config.get('mediaEnabled') === 'true';
+    this.multicast = config.get('mediaMulticast') === 'true';
     if (
       this.path &&
       (!isAbsolute(this.path) || config.get('httpEngine') !== 'rust')
@@ -131,6 +206,16 @@ export class MediaCore {
     clearInterval(this.timer);
     for (const e of this.engines.values()) e.detach();
   }
+  syncCalendar() {
+    return this.calendarQueue.run(async () => {
+      if (!this.streams || !this.corePid || this.closed) return;
+      const tasks = calendarTasks(await this.streams());
+      const key = JSON.stringify([this.corePid, tasks]);
+      if (key === this.calendarKey) return;
+      await this.call({ op: 'calendar', tasks });
+      this.calendarKey = key;
+    });
+  }
   private async poll() {
     if (this.pending || this.closed) return;
     this.pending = true;
@@ -143,7 +228,9 @@ export class MediaCore {
       let bytes = 0;
       if (settings)
         for (const [id, e] of this.engines) {
-          const policy = reservePolicy(e.params, settings) ?? null;
+          const policy =
+            reservePolicy(e.params, settings, this.media, this.multicast) ??
+            null;
           const size = Buffer.byteLength(JSON.stringify(policy)) + 32;
           if (bytes + size > 1000000 && bytes) {
             await this.call({ op: 'status', controller: true, policies });
@@ -160,6 +247,11 @@ export class MediaCore {
       });
       if (version !== this.version || this.closed) return;
       this.online = true;
+      this.corePid = snap.corePid;
+      await this.syncCalendar().catch(() => {
+        snap.calendarError = true;
+      });
+      if (version !== this.version || this.closed) return;
       this.web?.(snap);
       for (const [id, e] of this.engines) {
         const row = snap.streams.find((r) => r.number === id);
@@ -168,6 +260,7 @@ export class MediaCore {
       }
     } catch {
       if (version !== this.version || this.closed) return;
+      this.calendarKey = '';
       this.online = false;
       this.web?.();
       for (const e of this.engines.values()) e.offline();
@@ -176,7 +269,7 @@ export class MediaCore {
     }
   }
   async call<T>(request: { op: string; [key: string]: unknown }): Promise<T> {
-    if (request.op !== 'status') this.version++;
+    if (request.op !== 'status' && request.op !== 'calendar') this.version++;
     // Commands include private input URLs. Never send them to a public socket.
     const dir = await lstat(dirname(this.path)).catch(() => undefined);
     if (

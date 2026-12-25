@@ -2,7 +2,12 @@ import { EventEmitter } from 'node:events';
 import { ConfigService } from '../config/config.service';
 import { profileFixture, streamFixture } from '../../test/support/fixtures';
 import { MediaPolicy } from './media-policy';
-import { CoreEngine, MediaCore, reservePolicy } from './media-core';
+import {
+  CoreEngine,
+  MediaCore,
+  reservePolicy,
+  calendarTasks,
+} from './media-core';
 
 describe('independent FFmpeg supervisor', () => {
   const config = (path: string, http = 'rust') =>
@@ -19,6 +24,47 @@ describe('independent FFmpeg supervisor', () => {
     maxCc: 0,
     maxPes: 0,
   };
+  it('exports only pending UTC tasks, including priority changes on stopped streams', () => {
+    const channel = streamFixture();
+    const at = '2027-01-01T00:00:00.123Z';
+    channel.inputs[0].scheduled = { at };
+    channel.inputs[1].scheduled = { at, status: 'cancelled' };
+    expect(calendarTasks([channel])).toEqual([
+      {
+        id: 1,
+        uri: channel.inputs[0].uri,
+        at: 1798761600123,
+        active: false,
+        available: true,
+      },
+    ]);
+    channel.inputs[0].scheduled.at = '09:15';
+    expect(calendarTasks([channel])).toEqual([]);
+  });
+  it('sends independent MPEG-TS limits and suppresses decisions while paused', () => {
+    const channel = streamFixture();
+    channel.httpEnabled = true;
+    channel.automation = {
+      failover: true,
+      preferredUri: channel.inputs[1].uri,
+      paused: false,
+    };
+    const policy = reservePolicy(channel, { reserveQuality }, true);
+    expect(policy.limits).toMatchObject({
+      failover: true,
+      preferred: channel.inputs[1].uri,
+      minKbps: 1,
+      maxCc: 0,
+      maxPes: 0,
+      seconds: 10,
+    });
+    expect(policy.preferred).toBeUndefined();
+    channel.automation.paused = true;
+    const paused = reservePolicy(channel, { reserveQuality }, true);
+    expect(paused.limits.failover).toBe(false);
+    expect(paused.limits.preferred).toBeUndefined();
+    expect(paused.monitor).toBe(true);
+  });
   it('only delegates preferred return with explicit permission and a live schedule', () => {
     const channel = streamFixture(1);
     const preferredUri = channel.inputs[0].uri;
