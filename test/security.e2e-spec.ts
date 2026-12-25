@@ -51,6 +51,11 @@ import { StreamsController } from '../src/streams/streams.controller';
 import { MediaMonitor, QualityController } from '../src/streams/media-monitor';
 import { QualityHistory } from '../src/streams/quality-history';
 import { MonitoringController } from '../src/streams/monitoring.controller';
+import {
+  InputDiagnostics,
+  InputDiagnosticsController,
+} from '../src/streams/input-diagnostics';
+import { AnalyserService } from '../src/streams/analyser.service';
 import { EventsGateway } from '../src/streams/events.gateway';
 import { ProfilesModule } from '../src/profiles/profiles.module';
 import { OptionsController } from '../src/options/options.controller';
@@ -131,6 +136,7 @@ describe('HTTP and WebSocket security with real AuthModule/JWT', () => {
         StreamsController,
         QualityController,
         MonitoringController,
+        InputDiagnosticsController,
         JournalController,
         HttpStreamerController,
       ],
@@ -138,6 +144,8 @@ describe('HTTP and WebSocket security with real AuthModule/JWT', () => {
         journal.provider,
         QualityHistory,
         MediaMonitor,
+        AnalyserService,
+        InputDiagnostics,
         HttpStreamer,
         { provide: EventsService, useValue: { eventPipe: new EventEmitter() } },
         { provide: OptionsService, useValue: options },
@@ -440,6 +448,9 @@ describe('HTTP and WebSocket security with real AuthModule/JWT', () => {
       const get = (path: string) =>
         request(server).get(path).set('Cookie', cookie);
       const logs = await get('/streams/logs?number=1').expect(200);
+      expect(logs.text).not.toContain('data-check-input');
+      await get('/streams/1/input-quality').expect(200, []);
+      await post('/streams/1/input-quality').expect(403);
       await get('/streams/1/quality').expect(200);
       await get('/monitoring').expect(200);
       const live = await get('/monitoring/live').expect(200);
@@ -607,6 +618,28 @@ describe('HTTP and WebSocket security with real AuthModule/JWT', () => {
       stats: { processAlive: true },
     } as never);
     expect(await output()).toContain('udp://239.1.1.9:1234');
+  });
+
+  it('allows only registered input checks with CSRF and rejects unconfigured URLs', async () => {
+    const admin = await session();
+    const server = app.getHttpServer();
+    const path = '/streams/1/input-quality';
+    await request(server).get(path).expect(401);
+    const page = await request(server)
+      .get('/streams/logs?number=1')
+      .set('Cookie', admin.cookie)
+      .expect(200);
+    const id = page.text.match(/data-check-input="([a-f0-9]+)"/)[1];
+    const post = () => request(server).post(path).set('Cookie', admin.cookie);
+    await post().send({ action: 'start', id }).expect(403);
+    await post()
+      .set('X-CSRF-Token', admin.csrf)
+      .send({ action: 'start', id: 'https://example.invalid/other' })
+      .expect(409);
+    await post()
+      .set('X-CSRF-Token', admin.csrf)
+      .send({ action: 'start', id })
+      .expect(503);
   });
 
   it('shows active UDP and HTTP while saved changes wait for restart', async () => {

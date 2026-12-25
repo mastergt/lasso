@@ -154,6 +154,9 @@ export class AnalyserService {
       obj.events.once('finish', resolve);
     });
   }
+  inspectUri(uri: string, signal: AbortSignal) {
+    return this.probes.check(uri, signal);
+  }
   public async checkStream(stream: Stream) {
     if (this.closing) return;
     const check = new AbortController();

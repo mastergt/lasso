@@ -29,6 +29,7 @@ import { checkbox } from '../db/configuration';
 import { livePath } from './http-settings';
 import { normalizeStreamNumber } from './stream-number';
 import { outcomes, utcTime } from './switch-time';
+import { diagnosticId } from './input-diagnostics';
 /**
  * Контроллер для управления потоками.
  * Задачи:
@@ -145,6 +146,7 @@ export class StreamsController {
       logStreamInputs.push(Object.assign({}, inpt) as LogStreamInput);
     });
     for (const el of logStreamInputs) {
+      el.diagnosticId = diagnosticId(stream.number, el);
       if (el.scheduled) {
         const { at, status, finishedAt } = el.scheduled;
         el.canCancel = !status;

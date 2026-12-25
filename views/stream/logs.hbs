@@ -19,7 +19,7 @@
                 <div id="outputError" class="text-danger" hidden>Не удалось обновить состояние выходов. Показаны последние данные.</div>
                 <section id="quality" data-channel="{{number}}" class="card mt-4">
                     <div class="card-header d-flex justify-content-between align-items-center">
-                        <h2 class="h5 mb-0">Качество MPEG-TS</h2>
+                        <h2 class="h5 mb-0">Качество MPEG-TS · выход</h2>
                         <span id="qualityState" role="status">Ожидание данных…</span>
                     </div>
                     <div class="card-body" id="qualityBody" hidden>
@@ -74,7 +74,13 @@
                         <tr class=table-{{this.trclass}}>
                             <th scope="row">{{this.priority}}</th>
                             <td>{{this.uri}}</td>
-                            <td>{{this.status}}</td>
+                            <td>{{this.status}}
+                                {{#if this.isActive}}
+                                {{#if @root.isAdmin}}
+                                <div class="mt-2"><button type="button" class="btn btn-light btn-sm" data-check-input="{{this.diagnosticId}}" data-priority="{{this.priority}}">Проверить вход</button></div>
+                                {{/if}}
+                                {{/if}}
+                            </td>
                             <td>{{this.taskLabel}}
                                 {{#if @root.isAdmin}}
                                 {{#if this.canCancel}}
@@ -104,6 +110,21 @@
                         {{/each}}
                     </tbody>
                 </table>
+                <section class="card mt-3" id="inputChecks" data-channel="{{number}}">
+                    <div class="card-header">Диагностика входов до FFmpeg</div>
+                    <div class="card-body">
+                        <p class="text-muted">Отдельное подключение до 30 секунд. HTTP MPEG-TS и UDP multicast проверяет Rust, для HLS (.m3u8) FFprobe определяет дорожки. Результаты видны 5 минут и не влияют на выбор источника.</p>
+                        <div id="inputNotice" role="alert" class="alert alert-warning" hidden></div>
+                        {{#each inputs}}
+                        <div data-input-result="{{this.diagnosticId}}" class="mb-2" hidden>
+                            <strong>Вход {{this.priority}}</strong> · <span></span>
+                            <div></div>
+                            <small class="text-muted"></small>
+                        </div>
+                        {{/each}}
+                        <div id="noInputChecks" class="text-muted">Нет результатов проверок</div>
+                    </div>
+                </section>
             </div>
 
 
@@ -160,4 +181,5 @@
 <script src='/js/streamlogs.js'></script>
 <script src='/js/outputs.js'></script>
 <script src='/js/quality.js'></script>
+<script src='/js/input-checks.js'></script>
 {{> footer}}

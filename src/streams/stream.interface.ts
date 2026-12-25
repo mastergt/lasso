@@ -38,6 +38,7 @@ export interface LogStream {
   inputs: LogStreamInput[];
 }
 export interface LogStreamInput extends StreamInput {
+  diagnosticId?: string;
   trclass: string;
   status: string;
   buttonDisabled: boolean;

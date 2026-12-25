@@ -17,7 +17,7 @@ import { normalizeStreamNumber } from './stream-number';
 import { QualityHistory, Point, Incident } from './quality-history';
 
 type Engine = ChildProcessByStdio<Writable, Readable, null>;
-type Report = {
+export type Report = {
   id: number;
   bps: number;
   cc: number;
@@ -42,6 +42,7 @@ export type ChannelQuality = {
   measuredAt?: number;
 };
 type Session = {
+  input?: (quality: ChannelQuality) => void;
   number: number;
   source: string;
   socket?: Socket;
@@ -187,7 +188,12 @@ export class MediaMonitor {
       s.events.unshift({ at: point.at, state: point.state });
       s.events.length = Math.min(50, s.events.length);
     }
-    this.history.record(s.number, point, event);
+    if (!s.input) return this.history.record(s.number, point, event);
+    try {
+      s.input(this.latest(s));
+    } catch {
+      this.log.warn('Не удалось обработать замер входа');
+    }
   }
   private tick() {
     try {
@@ -221,10 +227,15 @@ export class MediaMonitor {
       this.failed(child);
     }
   }
-  open(number: number, udp?: string) {
+  open(
+    number: number,
+    udp?: string,
+    input?: (quality: ChannelQuality) => void,
+  ) {
     if (!this.enabled || this.sessions.size >= 256) return;
     const id = ++this.sequence;
     const s: Session = {
+      input,
       number,
       source: udp ? 'UDP multicast' : 'HTTP MPEG-TS',
       reset: true,
@@ -235,7 +246,12 @@ export class MediaMonitor {
     };
     const write = (data: Buffer) => {
       if (!this.sessions.has(id)) return;
-      if (!this.child || this.blocked || data.length > 1048576) {
+      if (
+        !this.child ||
+        this.blocked ||
+        data.length > 1048576 ||
+        (input && this.child.stdin.writableLength >= 512 * 1024)
+      ) {
         s.dropped += data.length;
         s.total += data.length;
         s.reset = true;
@@ -293,7 +309,7 @@ export class MediaMonitor {
         this.send(id, 0xffffffff);
         s.reset = false;
       }
-      return { write, close };
+      return { write, close, connected: () => this.sessions.has(id) };
     } catch {
       close();
     }
@@ -311,7 +327,7 @@ export class MediaMonitor {
   overview() {
     const channels = new Map<number, ChannelQuality>();
     for (const session of this.sessions.values())
-      channels.set(session.number, this.latest(session));
+      if (!session.input) channels.set(session.number, this.latest(session));
     return {
       enabled: this.enabled,
       online: !!this.child && Date.now() - this.ack < 3500,
@@ -320,7 +336,7 @@ export class MediaMonitor {
   }
   snapshot(number: number) {
     const s = Array.from(this.sessions.values()).find(
-      (v) => v.number === number,
+      (v) => !v.input && v.number === number,
     );
     return {
       enabled: this.enabled,
