@@ -2,7 +2,7 @@ import { EventEmitter } from 'node:events';
 import { ConfigService } from '../config/config.service';
 import { profileFixture, streamFixture } from '../../test/support/fixtures';
 import { MediaPolicy } from './media-policy';
-import { CoreEngine, MediaCore } from './media-core';
+import { CoreEngine, MediaCore, reservePolicy } from './media-core';
 
 describe('independent FFmpeg supervisor', () => {
   const config = (path: string, http = 'rust') =>
@@ -10,6 +10,62 @@ describe('independent FFmpeg supervisor', () => {
       get: (k: string) => (k === 'coreSocket' ? path : http),
     }) as unknown as ConfigService;
   const stream = streamFixture();
+  const reserveQuality = {
+    enabled: true,
+    channels: [1],
+    interval: 5,
+    seconds: 10,
+    minKbps: 1,
+    maxCc: 0,
+    maxPes: 0,
+  };
+  it('only delegates preferred return with explicit permission and a live schedule', () => {
+    const channel = streamFixture(1);
+    const preferredUri = channel.inputs[0].uri;
+    channel.automation = { paused: false, preferredUri, failover: true };
+    expect(reservePolicy(channel, { reserveQuality })).toBeUndefined();
+    channel.automation.offlineReturn = true;
+    channel.inputs[1].scheduled = { at: '2027-01-01T00:00:00.000Z' };
+    expect(reservePolicy(channel, { reserveQuality })).toMatchObject({
+      preferred: preferredUri,
+      interval: 5,
+      refresh: 0,
+      scheduled: [1798761600],
+    });
+    expect(
+      reservePolicy(channel, {
+        reserveQuality: { ...reserveQuality, channels: [2] },
+      }),
+    ).toBeUndefined();
+    expect(
+      reservePolicy(channel, {
+        reserveQuality: { ...reserveQuality, enabled: false },
+      }),
+    ).toBeUndefined();
+    channel.automation.paused = true;
+    const paused = reservePolicy(channel, {
+      reserveQuality,
+      refreshStreams: { enabled: true, interval: 2 },
+    });
+    expect(paused?.preferred).toBeUndefined();
+    expect(paused?.refresh).toBe(2);
+    channel.automation.paused = false;
+    channel.inputs[0].isActive = false;
+    expect(reservePolicy(channel, { reserveQuality })).toBeUndefined();
+  });
+  it('sends a controller heartbeat and explicitly clears disabled policies', async () => {
+    const { core, call, engine } = setup();
+    core.settings = async () => ({});
+    call.mockResolvedValue({ streams: [] });
+    jest.spyOn(engine, 'missing').mockImplementation(() => undefined);
+    await core.onApplicationBootstrap();
+    core.onModuleDestroy();
+    expect(call).toHaveBeenCalledWith({
+      op: 'status',
+      controller: true,
+      policies: { [engine.number]: null },
+    });
+  });
   function setup() {
     const core = new MediaCore(config('/private/core.sock'));
     const call = jest.spyOn(core, 'call').mockResolvedValue({

@@ -11,6 +11,7 @@ export interface Stream {
   isActive?: boolean;
 }
 export interface SourceAutomation {
+  offlineReturn?: boolean;
   failover: boolean;
   preferredUri?: string;
   paused: boolean;
@@ -40,6 +41,8 @@ export interface SwitchTask {
 export interface LogStream {
   failover?: boolean;
   automationPaused?: boolean;
+  independentCore?: boolean;
+  offlineReturn?: boolean;
   preferredNumber?: number;
   name: string;
   number: number;

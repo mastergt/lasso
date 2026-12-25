@@ -126,6 +126,10 @@ async function install({ type, user, dir, text, force, confirm }, sys = {}) {
         `Не найдена команда ${name}. Проверьте --type и установленные пакеты.`,
       );
   }
+  if (!find('ffprobe'))
+    log(
+      'Предупреждение: ffprobe не найден. Автономные проверки и возврат источников будут недоступны.',
+    );
   const files = ['lasso-core', 'lasso-http'].map((n) =>
     path.join(dir, 'http-engine/target/release', n),
   );

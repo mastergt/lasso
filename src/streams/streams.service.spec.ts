@@ -26,12 +26,13 @@ describe('StreamsService CRUD', () => {
 
   it('keeps the preferred URI across reordering and persists manual pause until resumed', async () => {
     const uri = streamFixture().inputs[0].uri;
-    await service.setAutomation(1, false, uri);
+    await service.setAutomation(1, false, uri, true);
     await service.topUriPriority(1, streamFixture().inputs[1].uri);
     const saved = memory.saved().streams[0];
     expect(saved.inputs[1].uri).toBe(uri);
     expect(saved.automation).toEqual({
       preferredUri: uri,
+      offlineReturn: true,
       paused: true,
       failover: false,
     });

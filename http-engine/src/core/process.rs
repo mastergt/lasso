@@ -8,6 +8,8 @@ use std::{
     time::Instant,
 };
 use tokio::sync::broadcast;
+#[path = "reserve.rs"]
+pub mod reserve;
 
 #[derive(Deserialize, serde::Serialize)]
 struct Source {
@@ -38,6 +40,7 @@ struct Live {
     terminating: Option<Instant>,
 }
 pub struct Channel {
+    reserve: reserve::Checks,
     plan: Plan,
     live: Option<Live>,
     index: usize,
@@ -103,7 +106,7 @@ impl Channel {
         } else {
             self.fallback
         };
-        json!({"plan":self.plan,"resume":resume,"fallback":self.fallback})
+        json!({"plan":self.plan,"resume":resume,"fallback":self.fallback,"reserve":self.reserve.policy})
     }
     pub fn subscribe(&self, pid: u64) -> Option<broadcast::Receiver<Arc<[u8]>>> {
         self.live
@@ -146,6 +149,7 @@ impl Channel {
             "broken":self.plan.inputs.iter().filter(|i|i.broken).map(|i|&i.uri).collect::<Vec<_>>()})
     }
     fn launch(&mut self, state: &Shared, forced: Option<usize>) -> io::Result<()> {
+        self.reserve.confirmed = false;
         self.retry = None;
         let Some(index) = forced.or_else(|| self.plan.inputs.iter().position(|i| !i.broken)) else {
             self.retry = Some(Instant::now() + Duration::from_secs(60));
@@ -243,7 +247,7 @@ async fn read(state: Shared, mut stream: UnixStream, id: u64, pid: u32, kind: u8
         if n == 0 {
             break;
         }
-        let State { streams, web } = &mut *state.borrow_mut();
+        let State { streams, web, .. } = &mut *state.borrow_mut();
         let Some(c) = streams.get_mut(&id) else { break };
         let Some(l) = c.live.as_mut().filter(|l| l.pid == pid) else {
             break;
@@ -299,7 +303,7 @@ fn terminate(l: &mut Live) {
 }
 pub fn tick(state: &Shared) -> bool {
     let mut changed = false;
-    let State { streams, web } = &mut *state.borrow_mut();
+    let State { streams, web, .. } = &mut *state.borrow_mut();
     for (&id, c) in streams {
         if let Some(l) = &mut c.live {
             if l.running
@@ -478,9 +482,15 @@ async fn apply(state: &Shared, id: u64, req: &Value, restoring: bool) -> io::Res
     };
     let resume = position(&req["resume"])?;
     let fallback = position(&req["fallback"])?;
+    let reserve = if restoring {
+        reserve::Checks::restore(&req["reserve"])
+    } else {
+        reserve::Checks::default()
+    };
     stop(state, id).await?;
     let mut s = state.borrow_mut();
     let mut c = Channel {
+        reserve,
         plan,
         live: None,
         index: 0,

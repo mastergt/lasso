@@ -131,11 +131,16 @@ export class StreamsController {
   @Put(':number/automation')
   async automation(
     @Param('number') value: string,
-    @Body() data: { failover: boolean; preferred: string },
+    @Body()
+    data: { failover: boolean; preferred: string; offlineReturn?: boolean },
   ) {
     const number = normalizeStreamNumber(value);
     if (
       typeof data?.failover !== 'boolean' ||
+      (data.offlineReturn !== undefined &&
+        typeof data.offlineReturn !== 'boolean') ||
+      (data.offlineReturn &&
+        (!data.preferred || !this.service.independentCore)) ||
       typeof data.preferred !== 'string'
     )
       throw new BadRequestException('Проверьте настройки автоматики');
@@ -153,7 +158,12 @@ export class StreamsController {
           'Добавьте канал в расписание «Качество резервных входов» в настройках.',
         );
     }
-    await this.service.setAutomation(number, data.failover, preferred?.uri);
+    await this.service.setAutomation(
+      number,
+      data.failover,
+      preferred?.uri,
+      data.offlineReturn,
+    );
     return { saved: true };
   }
   @UseGuards(AuthGuard)
@@ -216,6 +226,8 @@ export class StreamsController {
     return {
       name: stream.name,
       failover: !!stream.automation?.failover,
+      independentCore: this.service.independentCore,
+      offlineReturn: !!stream.automation?.offlineReturn,
       automationPaused: !!stream.automation?.paused,
       preferredNumber: logStreamInputs.find((i) => i.preferred)?.priority,
       ...this.outputInfo(stream, req),

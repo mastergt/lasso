@@ -25,6 +25,7 @@ use tokio::{
 type Shared = Rc<RefCell<State>>;
 #[derive(Default)]
 struct State {
+    scheduler: process::reserve::Scheduler,
     streams: BTreeMap<u64, process::Channel>,
     web: http::Http,
 }
@@ -69,9 +70,18 @@ async fn request(
         return Ok(());
     }
     let response = if op == "status" {
+        if req["controller"] == true {
+            let mut s = state.borrow_mut();
+            s.scheduler.heartbeat();
+            if let (Ok(_guard), Some(policies)) = (lock.try_lock(), req["policies"].as_object()) {
+                if process::reserve::configure(&mut s, policies) {
+                    store.dirty()
+                }
+            }
+        }
         let s = state.borrow();
         let streams: Vec<_> = s.streams.values().map(|c| c.status()).collect();
-        json!({"streams":streams,"http":s.web.status(),"recovery":store.status()})
+        json!({"streams":streams,"http":s.web.status(),"recovery":store.status(),"reserve":s.scheduler.status()})
     } else {
         let _guard = timeout(Duration::from_secs(4), lock.lock()).await?;
         // Persist stop intent first: a confirmed stop must survive power loss.
@@ -143,6 +153,7 @@ async fn run(path: PathBuf, storage: Option<PathBuf>) -> io::Result<()> {
         tokio::select! {
             _=tick.tick()=>{
                 if process::tick(&state){store.dirty()}
+                process::reserve::tick(&state,&lock,&store);
                 http::tick(&state,lock.clone());
             }
             _=flush.tick()=>store.flush(&state,&lock),

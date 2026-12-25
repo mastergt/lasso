@@ -174,6 +174,47 @@ async function run() {
     assert(await engine.tryInput(inputs[1].uri));
     await until(() => engine.stats.isRunning && engine.inputNumber === 2);
     const second = engine.stats.pid;
+    if (process.argv.includes('--reserve')) {
+      engine.params.automation = {
+        offlineReturn: true,
+        preferredUri: inputs[0].uri,
+        paused: false,
+        failover: false,
+      };
+      core.settings = async () => ({
+        refreshStreams: { enabled: true, interval: 1 },
+        reserveQuality: {
+          enabled: true,
+          channels: [1],
+          interval: 1,
+          seconds: 5,
+          minKbps: 0,
+          maxCc: 0,
+          maxPes: 0,
+        },
+      });
+      await delay(4000);
+      await reboot();
+      await consume;
+      assert.equal((await row()).inputNumber, 2);
+      const t = Date.now();
+      await until(async () => {
+        const r = await row();
+        if (Date.now() - t < 119000) assert.equal(r.inputNumber, 2);
+        return r.inputNumber === 1 && r.state === 'running';
+      }, 210000);
+      const elapsed = Date.now() - t;
+      const { reserve } = await status();
+      assert(reserve.checks >= 2);
+      assert.equal(reserve.returns, 1);
+      const pid = (await row()).pid;
+      const received = packets;
+      await until(() => packets > received + 5);
+      engine = await attach();
+      assert.equal(engine.stats.pid, pid);
+      console.log('Autonomous return and reattach OK', elapsed, 'ms');
+      return;
+    }
     const more = bytes;
     await until(() => bytes > more + 10000);
     core.onModuleDestroy();

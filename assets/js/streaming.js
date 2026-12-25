@@ -69,6 +69,12 @@
     el('pending').hidden = !data.pending;
     const recovery = data.recovery;
     const warnings = [data.error];
+    if (data.reserve) {
+      const { checks, returns, errors } = data.reserve;
+      el('summary').textContent += ` · Без NestJS с запуска ядра: проверок ${checks}, запросов возврата ${returns}, ошибок диагностики ${errors}`;
+    } else if (recovery) {
+      warnings.push('Для автономной проверки резервов обновите lasso-core.');
+    }
     if (recovery?.enabled) {
       el('summary').textContent += recovery.failed
         ? ' · Снимок не обновлён'

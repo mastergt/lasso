@@ -128,6 +128,13 @@
                                 <option value="{{this.diagnosticId}}" {{#if this.preferred}}selected{{/if}}>Вход {{this.priority}}</option>
                                 {{/if}}{{/each}}
                             </select>
+                            {{#if independentCore}}
+                            <div class="form-check form-switch mt-3">
+                                <input type="checkbox" class="form-check-input" id="offlineReturn" {{#if offlineReturn}}checked{{/if}}>
+                                <label for="offlineReturn">Возвращаться на выбранный вход без NestJS по FFprobe</label>
+                            </div>
+                            <p class="form-text">Через 30 секунд без связи с NestJS ядро начнёт проверки. FFprobe подтверждает наличие медиадорожек. Пороги качества MPEG-TS в этом режиме не проверяются.</p>
+                            {{/if}}
                             <p class="form-text">Для местных новостей выберите вход по таблице выше. Возврат работает отдельно от перехода по качеству. Нужны две успешные плановые проверки подряд и минимум 2 минуты на текущем входе. Для HLS проверяется только наличие дорожек.</p>
                             <p class="form-text">Канал должен быть в расписании «Качество резервных входов». Переключение перезапускает FFmpeg и может кратковременно прервать эфир. Ручное переключение и задание по времени приостанавливают автоматику.</p>
                             <button type="submit" class="btn btn-primary">{{#if automationPaused}}Сохранить и возобновить{{else}}Сохранить автоматику{{/if}}</button>

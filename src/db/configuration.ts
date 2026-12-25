@@ -210,6 +210,9 @@ export function readConfiguration(
         record(a) &&
           typeof a.failover === 'boolean' &&
           typeof a.paused === 'boolean' &&
+          (a.offlineReturn === undefined ||
+            (typeof a.offlineReturn === 'boolean' &&
+              (!a.offlineReturn || !!a.preferredUri))) &&
           (a.preferredUri === undefined ||
             stream.inputs.some((i) => i.isActive && i.uri === a.preferredUri)),
         'автоматический выбор источника',

@@ -9,6 +9,7 @@
         "build": "nest build",
         "core:service": "node http-engine/service.cjs",
         "test:service": "node --test http-engine/service.test.cjs",
+        "test:core-load": "node http-engine/core-load.cjs",
         "format": "prettier --write \"src/**/*.ts\" \"test/**/*.ts\"",
         "start": "nest start",
         "start:dev": "nest start --watch",

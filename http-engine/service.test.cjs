@@ -172,6 +172,16 @@ for (const type of ['systemd', 'openrc']) {
     assert.ok(!calls.some((s) => /\b(restart|stop)\b/.test(s)));
   });
 }
+test('missing ffprobe warns without preventing broadcasting', async (t) => {
+  const { options, sys, file } = fixture(t, 'systemd');
+  const messages = [];
+  const find = sys.find;
+  sys.find = (name) => (name === 'ffprobe' ? undefined : find(name));
+  sys.log = (line) => messages.push(line);
+  assert(await install(options, sys));
+  assert(messages.some((line) => line.includes('ffprobe')));
+  assert(fs.existsSync(file));
+});
 test('replacement requires consent and preserves the previous service', async (t) => {
   const { options, sys, file, calls } = fixture(t, 'systemd');
   fs.writeFileSync(file, 'previous');

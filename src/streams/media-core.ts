@@ -16,6 +16,41 @@ import { MediaMonitor } from './media-monitor';
 import { MediaPolicy } from './media-policy';
 import { Stream, FfmpegStats } from './stream.interface';
 import type { RustHttp } from './rust-http';
+import {
+  Settings,
+  validInterval,
+  validReserveQuality,
+} from '../options/options.interface';
+import { utcTime } from './switch-time';
+
+export function reservePolicy(stream: Stream, settings: Settings['settings']) {
+  const refresh = settings.refreshStreams;
+  const quality = settings.reserveQuality;
+  const minutes = Number(refresh?.interval);
+  const interval = refresh?.enabled && validInterval(minutes) ? minutes : 0;
+  const selected = stream.automation;
+  const active = stream.inputs.filter((i) => i.isActive);
+  const preferred =
+    selected?.offlineReturn &&
+    !selected.paused &&
+    quality?.enabled &&
+    validReserveQuality(quality) &&
+    quality.channels.includes(stream.number) &&
+    active.some((i) => i.uri === selected.preferredUri)
+      ? selected.preferredUri
+      : undefined;
+  if (!interval && !preferred) return;
+  return {
+    refresh: interval,
+    interval: preferred ? quality.interval : 0,
+    preferred,
+    inputs: active.map((i) => i.uri),
+    scheduled: active
+      .filter((i) => i.scheduled && !i.scheduled.status)
+      .map((i) => Math.floor(utcTime(i.scheduled.at) / 1000))
+      .filter(Number.isSafeInteger),
+  };
+}
 
 type Report = RustHttp['reports'] extends Map<number, infer R> ? R : never;
 export type CoreHttp = {
@@ -46,6 +81,7 @@ type Row = Pick<
   broken: string[];
 };
 export type Snapshot = {
+  reserve?: { active: number; checks: number; returns: number; errors: number };
   streams: Row[];
   http: CoreHttp;
   recovery?: {
@@ -70,6 +106,7 @@ export class MediaCore {
   readonly path: string;
   readonly engines = new Map<number, CoreEngine>();
   web?: (s?: Snapshot) => void;
+  settings?: () => Promise<Settings['settings']>;
   private timer?: NodeJS.Timeout;
   private pending = false;
   private closed = false;
@@ -99,7 +136,28 @@ export class MediaCore {
     this.pending = true;
     const version = this.version;
     try {
-      const snap = await this.call<Snapshot>({ op: 'status' });
+      const settings = await this.settings?.().catch(() => undefined);
+      // Keep each heartbeat below the 1 MiB IPC frame limit, even on large installations.
+      let policies: Record<number, ReturnType<typeof reservePolicy> | null> =
+        {};
+      let bytes = 0;
+      if (settings)
+        for (const [id, e] of this.engines) {
+          const policy = reservePolicy(e.params, settings) ?? null;
+          const size = Buffer.byteLength(JSON.stringify(policy)) + 32;
+          if (bytes + size > 1000000 && bytes) {
+            await this.call({ op: 'status', controller: true, policies });
+            policies = {};
+            bytes = 0;
+          }
+          policies[id] = size > 1000000 ? null : policy;
+          bytes += size;
+        }
+      const snap = await this.call<Snapshot>({
+        op: 'status',
+        controller: true,
+        policies,
+      });
       if (version !== this.version || this.closed) return;
       this.online = true;
       this.web?.(snap);

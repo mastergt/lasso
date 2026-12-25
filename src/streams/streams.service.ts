@@ -58,6 +58,7 @@ export class StreamsService {
     @Optional() private readonly core?: MediaCore,
   ) {
     this.db.isDbReady.once('yes', this.ready);
+    if (core?.path) core.settings = () => this.db.storage.getData('/settings');
     this.eventService.eventPipe.on('configUpd', this.configure);
     this.eventService.eventPipe.on('brokenStreamInput', this.broken);
     this.eventService.eventPipe.on('cycleRestart', this.cycle);
@@ -159,6 +160,9 @@ export class StreamsService {
     const streams: Stream[] = await this.db.storage.getData('/streams');
     return streams;
   }
+  get independentCore() {
+    return !!this.core?.path;
+  }
   httpMetrics(number: number) {
     return this.http?.metrics(number);
   }
@@ -246,6 +250,7 @@ export class StreamsService {
     number: number,
     failover: boolean,
     preferredUri?: string,
+    offlineReturn = false,
   ) {
     await this.db.mutations.run(async () => {
       const stream = await this.findStream(number);
@@ -260,6 +265,7 @@ export class StreamsService {
           ? {
               failover,
               paused: false,
+              ...(offlineReturn && preferredUri ? { offlineReturn: true } : {}),
               ...(preferredUri ? { preferredUri } : {}),
             }
           : undefined;

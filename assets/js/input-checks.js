@@ -5,6 +5,16 @@
   const buttons = [...document.querySelectorAll('[data-check-input]')];
   const rows = [...panel.querySelectorAll('[data-input-result]')];
   const form = document.getElementById('automationForm');
+  const offline = document.getElementById('offlineReturn');
+  if (offline) {
+    const select = document.getElementById('preferredInput');
+    const update = () => {
+      offline.disabled = !select.value;
+      if (offline.disabled) offline.checked = false;
+    };
+    select.addEventListener('change', update);
+    update();
+  }
   if (form)
     form.onsubmit = async (event) => {
       event.preventDefault();
@@ -29,7 +39,7 @@
               'X-CSRF-Token': document.querySelector('meta[name=csrf-token]')
                 .content,
             },
-            body: JSON.stringify({ failover, preferred }),
+            body: JSON.stringify({ failover, preferred, offlineReturn: !!offline?.checked }),
             signal: AbortSignal.timeout(6000),
           },
         );
