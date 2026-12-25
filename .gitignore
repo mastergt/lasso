@@ -3,6 +3,8 @@
 /node_modules
 /build
 
+/screenshots/
+
 # Logs
 logs
 log

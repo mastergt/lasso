@@ -1,4 +1,6 @@
 import { assess } from './media-monitor';
+import { condition } from './monitoring.controller';
+import { FfmpegStats } from './stream.interface';
 
 const sample = {
   id: 1,
@@ -36,5 +38,44 @@ describe('MPEG-TS diagnostics', () => {
     expect(
       assess({ ...sample, pcrErrors: 1, cc: 2, syncBytes: 500 }, 0),
     ).toEqual({ errors: 4, state: 'Ошибки MPEG-TS' });
+  });
+});
+
+describe('channel overview', () => {
+  const running: FfmpegStats = {
+    number: 1,
+    inputNumber: 1,
+    currentUri: '',
+    isRunning: true,
+    state: 'running',
+    processAlive: true,
+    status: 'Работает',
+  };
+  const quality = { source: 'HTTP MPEG-TS', current: sample, state: 'Норма' };
+  it('distinguishes intentionally stopped streams from failed starts', () => {
+    expect(condition(false, undefined, undefined)).toBe('stopped');
+    expect(condition(true, undefined, undefined)).toBe('issue');
+    expect(condition(true, { ...running, state: 'starting' }, undefined)).toBe(
+      'starting',
+    );
+    expect(condition(true, { ...running, state: 'waiting' }, quality)).toBe(
+      'issue',
+    );
+    expect(condition(true, { ...running, isAlerted: true }, quality)).toBe(
+      'issue',
+    );
+  });
+  it('never classifies absent, stale or incomplete diagnostics as healthy', () => {
+    expect(condition(true, running, undefined)).toBe('unknown');
+    expect(condition(true, running, { ...quality, current: undefined })).toBe(
+      'unknown',
+    );
+    expect(
+      condition(true, running, { ...quality, state: 'Пропуск диагностики' }),
+    ).toBe('unknown');
+    expect(condition(true, running, quality)).toBe('ok');
+    expect(condition(true, running, { ...quality, state: 'Нет данных' })).toBe(
+      'issue',
+    );
   });
 });

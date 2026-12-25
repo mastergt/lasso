@@ -35,6 +35,12 @@ type Report = {
   missing: number[];
   pids: unknown[];
 };
+export type ChannelQuality = {
+  source: string;
+  current?: Report;
+  state?: string;
+  measuredAt?: number;
+};
 type Session = {
   number: number;
   source: string;
@@ -292,18 +298,34 @@ export class MediaMonitor {
       close();
     }
   }
+  private latest(s?: Session): ChannelQuality {
+    const point = s?.points.at(-1);
+    const fresh = !!s?.latest && Date.now() - point.at < 3500;
+    return {
+      source: s?.source,
+      current: fresh ? s.latest : undefined,
+      state: fresh ? point.state : undefined,
+      measuredAt: point?.at,
+    };
+  }
+  overview() {
+    const channels = new Map<number, ChannelQuality>();
+    for (const session of this.sessions.values())
+      channels.set(session.number, this.latest(session));
+    return {
+      enabled: this.enabled,
+      online: !!this.child && Date.now() - this.ack < 3500,
+      channels,
+    };
+  }
   snapshot(number: number) {
     const s = Array.from(this.sessions.values()).find(
       (v) => v.number === number,
     );
-    const point = s?.points.at(-1);
-    const fresh = !!s?.latest && Date.now() - point.at < 3500;
     return {
       enabled: this.enabled,
       online: !!this.child,
-      source: s?.source,
-      current: fresh ? s.latest : undefined,
-      state: fresh ? point.state : undefined,
+      ...this.latest(s),
       points: s?.points,
       events: s?.events,
       lastError: s?.lastError,

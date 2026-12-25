@@ -50,6 +50,7 @@ import { StreamsService } from '../src/streams/streams.service';
 import { StreamsController } from '../src/streams/streams.controller';
 import { MediaMonitor, QualityController } from '../src/streams/media-monitor';
 import { QualityHistory } from '../src/streams/quality-history';
+import { MonitoringController } from '../src/streams/monitoring.controller';
 import { EventsGateway } from '../src/streams/events.gateway';
 import { ProfilesModule } from '../src/profiles/profiles.module';
 import { OptionsController } from '../src/options/options.controller';
@@ -129,6 +130,7 @@ describe('HTTP and WebSocket security with real AuthModule/JWT', () => {
         OptionsController,
         StreamsController,
         QualityController,
+        MonitoringController,
         JournalController,
         HttpStreamerController,
       ],
@@ -439,6 +441,14 @@ describe('HTTP and WebSocket security with real AuthModule/JWT', () => {
         request(server).get(path).set('Cookie', cookie);
       const logs = await get('/streams/logs?number=1').expect(200);
       await get('/streams/1/quality').expect(200);
+      await get('/monitoring').expect(200);
+      const live = await get('/monitoring/live').expect(200);
+      expect(live.body.rows).toEqual([
+        expect.objectContaining({ number: 1, group: 'stopped' }),
+      ]);
+      expect(live.text).not.toContain('example.invalid');
+      expect(live.text).not.toContain('udp://');
+      await request(server).get('/monitoring/live').expect(401);
       await get('/streams/invalid/quality').expect(400);
       await request(server).get('/streams/1/quality').expect(401);
       expect(logs.text.includes('restartButton')).toBe(operator);

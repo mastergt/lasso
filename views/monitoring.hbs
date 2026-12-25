@@ -1,0 +1,39 @@
+{{> header}}
+{{> navbar}}
+{{> sidebar}}
+<main class="workspace monitoring">
+    <div class="page-head">
+        <h1>Мониторинг каналов</h1>
+        <div class="toolbar">
+            <span class="text-muted" id="updated"></span>
+            <span class="status" id="connection" role="status">Подключение…</span>
+        </div>
+    </div>
+    <div id="monitorWarning" class="alert alert-warning" role="alert" hidden></div>
+    <div class="monitor-filters" role="group" aria-label="Фильтр по состоянию">
+        <button data-filter="all" aria-pressed="true">Все каналы<strong>—</strong></button>
+        <button data-filter="issue" aria-pressed="false">Проблемы<strong>—</strong></button>
+        <button data-filter="ok" aria-pressed="false">Норма<strong>—</strong></button>
+        <button data-filter="unknown" aria-pressed="false">Без оценки<strong>—</strong></button>
+        <button data-filter="starting" aria-pressed="false">Запуск<strong>—</strong></button>
+        <button data-filter="stopped" aria-pressed="false">Остановлены<strong>—</strong></button>
+    </div>
+    <div class="toolbar my-3">
+        <input type="search" class="form-control" id="monitorSearch" placeholder="Номер или название канала" aria-label="Номер или название канала">
+        <label class="form-check form-switch mb-0"><input type="checkbox" class="form-check-input" id="hideStopped">Скрыть остановленные</label>
+        <span class="text-muted" id="monitorTotals"></span>
+    </div>
+    <div id="monitorGrid" aria-label="Каналы"></div>
+    <p id="monitorEmpty" class="text-muted mt-4" hidden></p>
+    <p class="form-text mt-3">Битрейт и ошибки за последний интервал (~1 с). PCR — интервалы свыше 100 мс. При двух выходах анализируется HTTP MPEG-TS. Нажмите на канал, чтобы открыть «Инфо».</p>
+    <template id="channelTile">
+        <a class="monitor-tile">
+            <div class="monitor-title"><span></span><strong></strong></div>
+            <div class="monitor-line"><b></b><span></span></div>
+            <small></small>
+            <div class="monitor-errors"><span>CC <b></b></span><span>TEI <b></b></span><span>PES <b></b></span><span>PCR <b></b></span></div>
+        </a>
+    </template>
+</main>
+<script src="/js/monitoring.js"></script>
+{{> footer}}

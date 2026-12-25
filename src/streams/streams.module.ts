@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { MediaMonitor, QualityController } from './media-monitor';
 import { QualityHistory } from './quality-history';
+import { MonitoringController } from './monitoring.controller';
 import { HttpStreamer } from './http-streamer';
 import { HttpStreamerController } from './http-streamer.controller';
 import { StreamsService } from './streams.service';
@@ -27,6 +28,7 @@ import { CommandJournal, JournalController } from './command-journal';
     JournalController,
     HttpStreamerController,
     QualityController,
+    MonitoringController,
   ],
   exports: [StreamsService, AnalyserService, CommandJournal],
 })
