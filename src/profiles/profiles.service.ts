@@ -66,11 +66,15 @@ export class ProfilesService {
       const current = profiles[index];
       const updated = { ...current, ...profile };
       const streams: Stream[] = await this.db.storage.getData('/streams');
-      const used = streams.find(
+      for (const used of streams.filter(
         (stream) => stream.ffmpegProfile === updated.name,
-      );
-      if (used)
-        this.mediaPolicy.arguments(updated, used.inputs[0]?.uri, used.output);
+      ))
+        this.mediaPolicy.arguments(
+          updated,
+          used.inputs[0]?.uri,
+          used.output,
+          used.httpEnabled,
+        );
       await this.db.storage.push(`/profiles[${index}]`, updated, true);
       Object.assign(current, updated);
       return true;

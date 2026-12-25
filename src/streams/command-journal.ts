@@ -16,8 +16,15 @@ import { LoggerService } from '../logger/logger.service';
 import { normalizeStreamNumber } from './stream-number';
 import { StreamsService } from './streams.service';
 
-const actions = { start: 'Старт', stop: 'Стоп', restart: 'Рестарт' };
+const actions = {
+  start: 'Старт',
+  stop: 'Стоп',
+  restart: 'Рестарт',
+  save: 'Настройки HTTP и доступа',
+  apply: 'Сохранить и применить HTTP',
+};
 const sources = {
+  streaming: 'HTTP-сервер',
   single: 'Вручную',
   bulk: 'Все потоки',
   create: 'При создании',
@@ -55,7 +62,7 @@ export class CommandJournal {
   async execute(
     actor: JwtPayload,
     id: number,
-    action: Action,
+    action: 'start' | 'stop' | 'restart',
     source: Source = 'single',
   ) {
     const number = normalizeStreamNumber(id);
@@ -86,29 +93,47 @@ export class CommandJournal {
       entry.accepted = true;
     } finally {
       // Ошибка журнала не должна провоцировать повтор уже отправленной команды.
-      await this.queue.run(async () => {
-        try {
-          await mkdir(dirname(this.file), { recursive: true });
-          const size = await stat(this.file).then(
-            (s) => s.size,
-            (error) => {
-              if (error.code !== 'ENOENT') throw error;
-              return 0;
-            },
-          );
-          if (size >= 2 * 1024 * 1024)
-            await rename(this.file, this.file + '.1');
-          await appendFile(this.file, JSON.stringify(entry) + '\n', {
-            mode: 0o600,
-            flush: true,
-          });
-          this.writeFailed = false;
-        } catch {
-          this.writeFailed = true;
-          this.logger.error('Не удалось записать команду в журнал', entry);
-        }
-      });
+      await this.record(entry);
     }
+  }
+
+  async streaming(actor: JwtPayload, action: string, accepted: boolean) {
+    if (!['save', 'apply', 'restart', 'stop'].includes(action)) return;
+    await this.record({
+      at: new Date().toISOString(),
+      username: actor.username,
+      login: actor.login,
+      provider: actor.provider,
+      role: actor.role,
+      number: 0,
+      name: 'web-сервер стримминга',
+      source: 'streaming',
+      action: action as Action,
+      accepted,
+    });
+  }
+  private async record(entry: Entry) {
+    await this.queue.run(async () => {
+      try {
+        await mkdir(dirname(this.file), { recursive: true });
+        const size = await stat(this.file).then(
+          (s) => s.size,
+          (error) => {
+            if (error.code !== 'ENOENT') throw error;
+            return 0;
+          },
+        );
+        if (size >= 2 * 1024 * 1024) await rename(this.file, this.file + '.1');
+        await appendFile(this.file, JSON.stringify(entry) + '\n', {
+          mode: 0o600,
+          flush: true,
+        });
+        this.writeFailed = false;
+      } catch {
+        this.writeFailed = true;
+        this.logger.error('Не удалось записать команду в журнал', entry);
+      }
+    });
   }
 
   async page(page: number) {

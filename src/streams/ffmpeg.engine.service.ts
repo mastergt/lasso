@@ -7,6 +7,7 @@ import { redact, SafeLogBuffer } from '../logger/redact';
 import { Profile } from '../profiles/profiles.interface';
 import { MediaPolicy } from './media-policy';
 import { ProcessService } from './process.engine.service';
+import type { HttpStreamer } from './http-streamer';
 import { FfmpegStats, Stream, StreamOptions } from './stream.interface';
 
 const RETRIES = [1000, 2000, 4000, 8000, 16000, 32000];
@@ -49,6 +50,7 @@ export class FfmpegEngineService {
     public readonly streamOptions: StreamOptions,
     private readonly mediaPolicy: MediaPolicy = new MediaPolicy(),
     private readonly outputs = new Set<string>(),
+    private readonly http?: HttpStreamer,
   ) {
     this.logPipe.on('log', (log) => {
       if (this.lastlog.length >= 100) this.lastlog.shift();
@@ -150,6 +152,7 @@ export class FfmpegEngineService {
   }
 
   async stop(): Promise<boolean> {
+    this.http?.remove(this.number);
     this.stats.desiredRunning = false;
     this.cancel();
     return this.terminate();
@@ -221,22 +224,28 @@ export class FfmpegEngineService {
         this.profile,
         input.uri,
         this.config.output,
+        this.config.httpEnabled,
       );
+      if (!this.config.httpEnabled) this.http?.remove(this.number);
       this.check = new AbortController();
-      const busy = await new ProcessService().collect(
-        this.config.output,
-        this.check.signal,
-      );
+      const busy =
+        this.config.output &&
+        (await new ProcessService().collect(
+          this.config.output,
+          this.check.signal,
+        ));
       if (!this.active(id)) return;
       this.check = undefined;
-      const output = this.config.output;
+      const output = this.config.output || `http-stream:${this.number}`;
       if (busy || this.outputs.has(output)) {
         this.state('error', 'Выход уже занят FFmpeg');
         return;
       }
       const child = spawn(command, args, {
         shell: false,
-        stdio: ['ignore', 'pipe', 'pipe', 'pipe'],
+        stdio: this.config.httpEnabled
+          ? ['ignore', 'pipe', 'pipe', 'pipe', 'pipe']
+          : ['ignore', 'pipe', 'pipe', 'pipe'],
       });
       this.outputs.add(output);
       this.child = child;
@@ -350,6 +359,16 @@ export class FfmpegEngineService {
     });
     const readProgress = (data: Buffer) => progress.write(data);
     const pipe = child.stdio?.[3];
+    const media = this.config.httpEnabled ? child.stdio?.[4] : undefined;
+    const channel = media && this.http?.open(this.number, this.config.name);
+    const readMedia = (data: Buffer) => {
+      if (current()) channel?.write(data);
+    };
+    const mediaError = () => {
+      if (current()) this.logger.warn('Ошибка канала MPEG-TS', this.prefix);
+    };
+    media?.on('data', readMedia);
+    media?.on('error', mediaError);
     const pipeError = () => {
       if (current())
         this.logger.warn('Ошибка канала прогресса FFmpeg', this.prefix);
@@ -374,6 +393,9 @@ export class FfmpegEngineService {
       this.outputs.delete(output);
       child.off('exit', exited);
       pipe?.off('data', readProgress);
+      media?.off('data', readMedia);
+      media?.off('error', mediaError);
+      channel?.reset();
       pipe?.off('error', pipeError);
       child.off('error', onError);
       child.stdout?.off('data', out);

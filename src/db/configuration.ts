@@ -4,6 +4,7 @@ import { roles, User } from '../auth/auth.interface';
 import { Settings, validInterval } from '../options/options.interface';
 import { Profile } from '../profiles/profiles.interface';
 import { MediaPolicy } from '../streams/media-policy';
+import { validateHttp } from '../streams/http-settings';
 import { normalizeStreamNumber } from '../streams/stream-number';
 import { Stream } from '../streams/stream.interface';
 import { validateTask } from '../streams/switch-time';
@@ -73,6 +74,7 @@ export function readConfiguration(
     'profiles, streams, users, settings',
   );
   const { settings } = data;
+  if (settings.httpServer !== undefined) validateHttp(settings.httpServer);
   for (const flag of [settings.isAutostartStream, settings.isFfmpegLogParse]) {
     requireValid(
       flag === undefined || typeof flag === 'boolean',
@@ -150,7 +152,8 @@ export function readConfiguration(
     numbers.add(number);
     stream.number = number;
     stream.isActive = checkbox(stream.isActive);
-    policy.uri(stream.output);
+    if (stream.httpEnabled !== undefined)
+      requireValid(typeof stream.httpEnabled === 'boolean', 'HTTP-выход');
     const uris = new Set<string>();
     const priorities = new Set<number>();
     const times = new Set<string>();
@@ -188,7 +191,12 @@ export function readConfiguration(
         }
       }
     }
-    policy.arguments(profile, stream.inputs[0].uri, stream.output);
+    policy.arguments(
+      profile,
+      stream.inputs[0].uri,
+      stream.output,
+      stream.httpEnabled,
+    );
   }
   return data;
 }

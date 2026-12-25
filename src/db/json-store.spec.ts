@@ -11,6 +11,7 @@ import { StreamsService } from '../streams/streams.service';
 import { OptionsService } from '../options/options.service';
 import { profileFixture, streamFixture } from '../../test/support/fixtures';
 import { MediaPolicy } from '../streams/media-policy';
+import { defaults } from '../streams/http-settings';
 import { MAX_IMPORT, readConfiguration } from './configuration';
 import { JsonStore } from './json-store';
 
@@ -26,6 +27,20 @@ const config = () => ({
 const policy = new MediaPolicy();
 
 describe('isolated JSON storage', () => {
+  it('imports HTTP-only channels and rejects invalid server settings before publication', async () => {
+    await store.initialize();
+    const snapshot = {
+      ...config(),
+      settings: { httpServer: defaults },
+      streams: [{ ...streamFixture(), httpEnabled: true, output: '' }],
+    };
+    await store.replace(bytes(snapshot));
+    expect(await store.getData('/settings/httpServer')).toEqual(defaults);
+    expect(await store.getData('/streams[0]/output')).toBe('');
+    snapshot.settings.httpServer = { ...defaults, port: 65536 };
+    await expect(store.replace(bytes(snapshot))).rejects.toThrow(/port/);
+    expect(await store.getData('/settings/httpServer')).toEqual(defaults);
+  });
   let directory: string;
   let file: string;
   let store: JsonStore;

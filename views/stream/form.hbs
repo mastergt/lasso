@@ -70,9 +70,15 @@
                         </div>
 
                         <div class="mb-3">
-                            <label for="outputId" class="form-label">URI выходного потока</label>
+                            <label for="outputId" class="form-label">URI выхода (оставьте пустым для вещания только по HTTP)</label>
                             <input type="text" name="output" class="form-control" id="outputId"
                                 value="{{this.stream.output}}">
+                            <div class="form-check mt-2">
+                                <input type="checkbox" class="form-check-input" id="httpEnabled" name="httpEnabled" {{#if stream.httpEnabled}}checked{{/if}}>
+                                <label for="httpEnabled">HTTP MPEG-TS · /live/<span id="httpNumber">{{stream.number}}</span></label>
+                            </div>
+                            <div class="form-text">Для HTTP нужен профиль с выходом <code>-f mpegts &#123;&#123;output&#125;&#125;</code>. Для одновременного UDP и HTTP укажите UDP URI и используйте профиль с -map. <a href="/streaming" target="_blank">Настройки сервера</a>.</div>
+                            {{#unless isCreate}}<div class="text-warning bg-dark p-2 mt-2">Изменения выходов работающего канала вступят в силу после его перезапуска.</div>{{/unless}}
                         </div>
                         <button type="submit" class="btn btn-primary">Сохранить</button>
                     </form>

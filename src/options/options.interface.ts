@@ -1,5 +1,6 @@
 export interface Settings {
   settings: {
+    httpServer?: import('../streams/http-settings').HttpSettings;
     refreshStreams?: RefreshStreams;
     isAutostartStream?: boolean;
     isFfmpegLogParse?: boolean;

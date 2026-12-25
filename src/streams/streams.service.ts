@@ -21,6 +21,7 @@ import { Profile } from '../profiles/profiles.interface';
 import { EventsService } from '../events/events.service';
 import { normalizeStreamNumber } from './stream-number';
 import { MediaPolicy } from './media-policy';
+import { HttpStreamer } from './http-streamer';
 
 @Injectable()
 export class StreamsService {
@@ -43,6 +44,7 @@ export class StreamsService {
     private readonly db: DbService,
     private readonly eventService: EventsService,
     @Optional() private readonly mediaPolicy: MediaPolicy = new MediaPolicy(),
+    @Optional() private readonly http?: HttpStreamer,
   ) {
     this.db.isDbReady.once('yes', this.ready);
     this.eventService.eventPipe.on('configUpd', this.configure);
@@ -101,6 +103,7 @@ export class StreamsService {
         throw new ConflictException('Остановите все потоки перед импортом');
       }
       const data = await this.db.storage.replace(bytes);
+      await this.http?.reload();
       this.revision++;
       this.configure({
         isFfmpegLogParse: data.settings.isFfmpegLogParse ?? false,
@@ -130,6 +133,9 @@ export class StreamsService {
   public async findAllStreams(): Promise<Stream[]> {
     const streams: Stream[] = await this.db.storage.getData('/streams');
     return streams;
+  }
+  httpMetrics(number: number) {
+    return this.http?.metrics(number);
   }
   public async findAllOnlineStreams(): Promise<FfmpegEngineService[]> {
     const onlineStreams: FfmpegEngineService[] = this.runningStreams;
@@ -180,7 +186,12 @@ export class StreamsService {
       );
       if (!profile) throw new BadRequestException('Профиль FFmpeg не найден');
       // Ошибка новой команды не должна останавливать исправный процесс.
-      this.mediaPolicy.arguments(profile, stream.inputs[0]?.uri, stream.output);
+      this.mediaPolicy.arguments(
+        profile,
+        stream.inputs[0]?.uri,
+        stream.output,
+        stream.httpEnabled,
+      );
       // Не удерживаем очередь БД, пока завершается старый процесс.
       return { engine, done: engine.restart(stream, profile) };
     });
@@ -307,9 +318,15 @@ export class StreamsService {
     );
     if (index < 0) return false;
     const current = streams[index];
+    if (current.httpEnabled === undefined && prepared.httpEnabled === false)
+      delete prepared.httpEnabled;
     // Не запрещаем остановку/обслуживание старого потока, если его профиль
     // уже отсутствовал в конфигурации до введения проверки зависимостей.
-    if (current.ffmpegProfile !== prepared.ffmpegProfile) {
+    if (
+      current.ffmpegProfile !== prepared.ffmpegProfile ||
+      current.httpEnabled !== prepared.httpEnabled ||
+      current.output !== prepared.output
+    ) {
       await this.requireProfile(prepared.ffmpegProfile, prepared);
     }
     // Запоздалое сохранение формы или проверки не отменяет команду stop.
@@ -337,7 +354,8 @@ export class StreamsService {
     const number = normalizeStreamNumber(stream?.number);
     const validation = this.validateStream(stream);
     if (!validation.isValid) throw new BadRequestException(validation.message);
-    this.mediaPolicy.uri(stream.output);
+    if (stream.output || !stream.httpEnabled)
+      this.mediaPolicy.uri(stream.output);
     stream.inputs.forEach((input) => this.mediaPolicy.uri(input.uri));
     if (
       new Set(stream.inputs.map((i) => i.uri)).size !== stream.inputs.length ||
@@ -373,7 +391,12 @@ export class StreamsService {
     if (!profile) {
       throw new BadRequestException('Указанный профиль FFmpeg не найден');
     }
-    this.mediaPolicy.arguments(profile, stream.inputs[0].uri, stream.output);
+    this.mediaPolicy.arguments(
+      profile,
+      stream.inputs[0].uri,
+      stream.output,
+      stream.httpEnabled,
+    );
   }
   public async createStream(stream: Stream): Promise<boolean> {
     return this.db.mutations.run(async () => {
@@ -422,7 +445,7 @@ export class StreamsService {
     if (
       !stream.ffmpegProfile ||
       !stream.inputs ||
-      !stream.output ||
+      (!stream.output && !stream.httpEnabled) ||
       !stream.name
     ) {
       this.logger.debug(`wrong stream ${stream.name} configuration.Skip it`);
@@ -452,6 +475,7 @@ export class StreamsService {
             this.streamOptions,
             this.mediaPolicy,
             this.outputs,
+            this.http,
           ),
         );
       else
@@ -645,7 +669,10 @@ export class StreamsService {
       checkRes.isValid = false;
     }
 
-    if (typeof stream.output !== 'string' || !stream.output.trim()) {
+    if (
+      typeof stream.output !== 'string' ||
+      (!stream.output.trim() && !stream.httpEnabled)
+    ) {
       checkRes.message += 'Не задан URL выходного потока. \n';
       checkRes.isValid = false;
     }

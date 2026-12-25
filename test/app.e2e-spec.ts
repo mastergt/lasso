@@ -95,6 +95,26 @@ describe('Streams and profiles HTTP (isolated)', () => {
     ]);
   });
 
+  it('saves HTTP-only mode and restores the original output', async () => {
+    const edit = () =>
+      request(app.getHttpServer()).post('/streams/edit').type('form');
+    await edit()
+      .send({ ...streamFixture(), output: '', httpEnabled: 'on' })
+      .expect(302);
+    expect(memory.saved().streams[0]).toMatchObject({
+      httpEnabled: true,
+      output: '',
+    });
+    await edit()
+      .send({ ...streamFixture(), httpEnabled: 'on' })
+      .expect(400);
+    await edit().send(streamFixture()).expect(302);
+    expect(memory.saved().streams[0]).toMatchObject({
+      httpEnabled: false,
+      output: streamFixture().output,
+    });
+  });
+
   it('returns 409 for a duplicate stream without trying autostart', async () => {
     await request(app.getHttpServer())
       .post('/streams/create')

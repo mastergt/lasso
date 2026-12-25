@@ -21,7 +21,12 @@ export class ProcessService {
             .some(
               (line) =>
                 /^\s*ffmpeg\S*\s/.test(line) &&
-                line.split(/\s+/).includes(output),
+                line
+                  .split(/\s+/)
+                  .some(
+                    (arg) =>
+                      arg === output || arg.endsWith(`|[f=mpegts]${output}`),
+                  ),
             );
           resolve(busy ? 'ffmpeg' : '');
         },

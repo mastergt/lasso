@@ -3,6 +3,7 @@ export interface Stream {
   number: number;
   inputs?: StreamInput[]; // ? - временно. На переходный период.
   output: string;
+  httpEnabled?: boolean;
   ffmpegProfile: string;
   isActive?: boolean;
 }

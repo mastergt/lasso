@@ -52,7 +52,11 @@ export class WebService {
             isRunning: false,
             status: 'Остановлен',
           };
-      return { ...stream, ffmpegStats };
+      return {
+        ...stream,
+        ffmpegStats,
+        httpMetrics: this.streamService.httpMetrics(stream.number),
+      };
     });
   }
 

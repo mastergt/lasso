@@ -25,6 +25,7 @@ import { AuthenticatedRequest } from '../auth/auth.service';
 import { redact, redactText } from '../logger/redact';
 import { ProfilesService } from '../profiles/profiles.service';
 import { OptionsService } from '../options/options.service';
+import { checkbox } from '../db/configuration';
 import { normalizeStreamNumber } from './stream-number';
 import { outcomes, utcTime } from './switch-time';
 /**
@@ -278,6 +279,7 @@ export class StreamsController {
       number: await this.service.detectUniqueFreeNumber(),
       name: source.name,
       output: source.output,
+      httpEnabled: source.httpEnabled,
       ffmpegProfile: source.ffmpegProfile,
       inputs: source.inputs
         .map(({ uri, priority, isActive }) => ({ uri, priority, isActive }))
@@ -357,6 +359,10 @@ export class StreamsController {
         return { ...input, uri: input.uri.replace(/\s/g, '') };
       })
       .filter((input) => input.uri);
-    return { ...stream, inputs };
+    return {
+      ...stream,
+      inputs,
+      httpEnabled: checkbox(stream.httpEnabled),
+    };
   }
 }

@@ -6,6 +6,7 @@ import { Profile } from '../../src/profiles/profiles.interface';
 import { MutationQueue } from '../../src/db/mutation-queue';
 
 interface TestData {
+  settings?: import('../../src/options/options.interface').Settings['settings'];
   streams: Stream[];
   profiles: Profile[];
   users?: import('../../src/auth/auth.interface').User[];

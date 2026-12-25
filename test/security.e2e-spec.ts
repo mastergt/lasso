@@ -51,6 +51,9 @@ import { StreamsController } from '../src/streams/streams.controller';
 import { EventsGateway } from '../src/streams/events.gateway';
 import { ProfilesModule } from '../src/profiles/profiles.module';
 import { OptionsController } from '../src/options/options.controller';
+import { HttpStreamer } from '../src/streams/http-streamer';
+import { HttpStreamerController } from '../src/streams/http-streamer.controller';
+import { defaults } from '../src/streams/http-settings';
 import { OptionsService } from '../src/options/options.service';
 import { WebController } from '../src/web/web.controller';
 import { WebService } from '../src/web/web.service';
@@ -97,6 +100,7 @@ describe('HTTP and WebSocket security with real AuthModule/JWT', () => {
     jest.clearAllMocks();
     clients = [];
     memory = memoryDatabase({
+      settings: {},
       streams: [streamFixture()],
       profiles: [profileFixture()],
       users: [
@@ -123,9 +127,11 @@ describe('HTTP and WebSocket security with real AuthModule/JWT', () => {
         OptionsController,
         StreamsController,
         JournalController,
+        HttpStreamerController,
       ],
       providers: [
         journal.provider,
+        HttpStreamer,
         { provide: EventsService, useValue: { eventPipe: new EventEmitter() } },
         { provide: OptionsService, useValue: options },
         { provide: WebService, useValue: web },
@@ -437,6 +443,8 @@ describe('HTTP and WebSocket security with real AuthModule/JWT', () => {
       await get('/journal').expect(403);
       for (const path of [
         '/profiles',
+        '/streaming',
+        '/streaming/status',
         '/options',
         '/db.json',
         '/streams/edit?number=1',
@@ -444,6 +452,7 @@ describe('HTTP and WebSocket security with real AuthModule/JWT', () => {
         await get(path).expect(403);
       for (const path of [
         '/upload/config',
+        '/streaming',
         '/streams/edit',
         '/streams/switch',
         '/streams/sheduler/create',
@@ -471,6 +480,32 @@ describe('HTTP and WebSocket security with real AuthModule/JWT', () => {
     },
   );
 
+  it('protects streaming settings and records changes', async () => {
+    const server = app.getHttpServer();
+    const admin = await session();
+    await request(server)
+      .get('/streaming')
+      .set('Cookie', admin.cookie)
+      .expect(200)
+      .expect(/web-сервер стримминга/);
+    await request(server)
+      .post('/streaming')
+      .set('Cookie', admin.cookie)
+      .send({ action: 'stop' })
+      .expect(403);
+    const response = await request(server)
+      .post('/streaming')
+      .set('Cookie', admin.cookie)
+      .set('X-CSRF-Token', admin.csrf)
+      .send({ action: 'save', settings: { ...defaults, enabled: true } })
+      .expect(201);
+    expect(response.body.pending).toBe(true);
+    expect(response.body.started).toBe(0);
+    await request(server)
+      .get('/journal')
+      .set('Cookie', admin.cookie)
+      .expect(/Настройки HTTP/);
+  });
   it('restricts the journal to admins and records trusted operators, channels and failures', async () => {
     const server = app.getHttpServer();
     await request(server).get('/journal').expect(401);

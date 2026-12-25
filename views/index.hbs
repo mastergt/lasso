@@ -54,7 +54,12 @@
                     {{#each streams}}
                     <tr>
                         <th scope="row">{{this.number}}</th>
-                        <td>{{this.name}}</td>
+                        <td>{{this.name}}
+                            {{#if httpMetrics}}
+                            <small class="d-block text-nowrap">HTTP · клиентов: {{httpMetrics.clients}}</small>
+                            <small class="d-block text-nowrap">Вход {{httpMetrics.input}} / выдача {{httpMetrics.output}} Мбит/с</small>
+                            {{/if}}
+                        </td>
                         <td>{{this.ffmpegStats.lastStartTimePretty}}</td>
                         <td>{{this.ffmpegStats.lastWorkTimePretty}}</td>
                         <td>{{#if this.ffmpegStats.inputNumber}}{{this.ffmpegStats.inputNumber}}{{else}}—{{/if}}</td>

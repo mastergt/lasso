@@ -70,10 +70,15 @@ export class MediaPolicy {
     }
   }
 
-  public arguments(profile: Profile, input: string, output: string): string[] {
+  public arguments(
+    profile: Profile,
+    input: string,
+    output: string,
+    http = false,
+  ): string[] {
     this.validateProfile(profile);
     this.uri(input);
-    this.uri(output);
+    if (!http || output !== '') this.uri(output);
     let inputCount = 0;
     let outputCount = 0;
     const args: string[] = [];
@@ -85,7 +90,41 @@ export class MediaPolicy {
         args.push(input);
       } else if (param === '{{output}}') {
         outputCount++;
-        args.push('-protocol_whitelist', PROTOCOL_WHITELIST, output);
+        if (!http) args.push('-protocol_whitelist', PROTOCOL_WHITELIST, output);
+        else {
+          if (
+            args.at(-2) !== '-f' ||
+            args.at(-1) !== 'mpegts' ||
+            outputCount !== 1
+          )
+            throw new BadRequestException(
+              'Для HTTP требуется выход -f mpegts {{output}}',
+            );
+          if (output) {
+            if (
+              !args.includes('-map') ||
+              !/^udp:\/\//.test(output) ||
+              /[|'\\]/.test(output)
+            )
+              throw new BadRequestException(
+                'Для UDP + HTTP нужны UDP URI и явный -map в профиле',
+              );
+            args.pop();
+            args.push(
+              'tee',
+              '-protocol_whitelist',
+              'udp,pipe',
+              `[f=mpegts:pat_period=0.1]pipe:4|[f=mpegts]${output}`,
+            );
+          } else
+            args.push(
+              '-pat_period',
+              '0.1',
+              '-protocol_whitelist',
+              'pipe',
+              'pipe:4',
+            );
+        }
       } else {
         if (/{{|}}/.test(param))
           throw new BadRequestException(
