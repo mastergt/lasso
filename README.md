@@ -245,16 +245,39 @@ NestJS повторно передаёт активные каналы и нас
    node http-engine/core-smoke.cjs --watchdog
    ```
 
-3. Для systemd адаптируйте `User`, `WorkingDirectory` и `ExecStart` в
-   [примере службы](http-engine/lasso-core.service.example). `lasso-http`
-   должен лежать рядом с `lasso-core`. Установите файл как
-   `/etc/systemd/system/lasso-core.service`. Запустите `systemctl daemon-reload`
-   и `systemctl enable --now lasso-core`. Служба создаёт сокет в закрытом
-   каталоге с правами `0700`. Пользователь должен совпадать с пользователем
-   NestJS. Для ручного запуска создайте аналогичный закрытый каталог и
-   передайте абсолютный путь сокета первым аргументом `lasso-core`.
+3. Из корня проекта на целевой машине выполните `npm run core:service`
+   от пользователя NestJS. Генератор выбирает systemd или OpenRC по PID 1
+   и признакам в `/run`. При неоднозначном результате он предложит в терминале
+   выбрать systemd, OpenRC или Bash. Без терминала укажите `--type` явно.
+   Генератор только создаёт файл в `generated-services/` и печатает команды
+   установки. `--force` разрешает заменить ранее созданный файл. Примеры:
+
+   ```bash
+   npm run core:service -- --type systemd --user lasso --dir /opt/lasso
+   npm run core:service -- --type openrc --user lasso
+   npm run core:service -- --type bash
+   npm run core:service -- --help
+   ```
+
+   `--dir` задаёт абсолютный путь на целевой машине без пробелов и служебных
+   символов. По умолчанию используется каталог проекта. `--user` должен
+   совпадать с непривилегированным пользователем NestJS. Для запуска генератора
+   из-под root этот параметр обязателен. Проверьте содержимое файла перед
+   установкой, особенно если он создан на другой машине. `lasso-http` должен
+   лежать рядом с `lasso-core`. Выполните команды, напечатанные генератором:
+
+   - systemd: `generated-services/lasso-core.service` → `/etc/systemd/system/lasso-core.service`
+     (0644), затем `systemctl daemon-reload` и `systemctl enable --now lasso-core`.
+   - OpenRC: `generated-services/lasso-core` → `/etc/init.d/lasso-core`
+     (0755), затем `rc-update add lasso-core default` и `rc-service lasso-core start`.
+     Нужен `supervise-daemon`.
+   - Bash: `bash generated-services/start-lasso-core.sh` в отдельном терминале.
+     Пользователь должен иметь право создать `.lasso-run/` в каталоге проекта.
+     Закрытие терминала может прервать эфир. Автозапуска и перезапуска ядра нет.
 4. В окно обслуживания остановите старый экземпляр NestJS. Убедитесь,
-   что его FFmpeg и HTTP-сервер завершились. Укажите в `.env`:
+   что его FFmpeg и HTTP-сервер завершились. Укажите в `.env` настройки из
+   вывода генератора. Для Bash путь будет `<каталог проекта>/.lasso-run/control.sock`;
+   для systemd и OpenRC:
 
    ```ini
    httpEngine=rust
@@ -267,7 +290,9 @@ NestJS повторно передаёт активные каналы и нас
    и соединение клиента должны сохраниться. Не объединяйте службы через
    `PartOf` или общий скрипт остановки. При обновлении Rust-бинарников
    планируйте отдельное окно обслуживания.
-6. Откат: остановите NestJS, выполните `systemctl disable --now lasso-core`,
+6. Откат: остановите NestJS, выполните `systemctl disable --now lasso-core`
+   (OpenRC: `rc-service lasso-core stop` и `rc-update del lasso-core default`;
+   Bash: Ctrl+C в терминале ядра),
    убедитесь в освобождении выходов, удалите `coreSocket` и запустите
    NestJS. Для возврата HTTP на Node.js также удалите `httpEngine`.
 
