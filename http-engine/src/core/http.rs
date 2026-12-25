@@ -118,6 +118,9 @@ impl Worker {
     }
 }
 impl Http {
+    pub fn snapshot(&self) -> Value {
+        json!({"settings":self.settings,"stopped":self.stopped})
+    }
     pub fn status(&self) -> Value {
         let mut channels = json!([]);
         if let Some(w) = &self.worker {
@@ -155,6 +158,26 @@ impl Http {
     fn failed(&mut self) {
         self.worker.take();
         self.retry = Some(Instant::now() + Duration::from_secs(3));
+    }
+}
+pub async fn restore(state: &Shared, entry: &Value) {
+    let settings = &entry["settings"];
+    if settings.is_null() {
+        return;
+    }
+    let enabled = settings["enabled"] == true && entry["stopped"] == false;
+    {
+        let web = &mut state.borrow_mut().web;
+        web.settings = Some(settings.clone());
+        web.stopped = !enabled;
+    }
+    if enabled
+        && change(state, &json!({"action":"apply","settings":settings}))
+            .await
+            .is_err()
+    {
+        eprintln!("lasso-core: HTTP restore deferred");
+        state.borrow_mut().web.failed();
     }
 }
 async fn confirm(rx: oneshot::Receiver<()>) -> io::Result<()> {

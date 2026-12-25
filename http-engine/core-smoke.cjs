@@ -2,7 +2,14 @@
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
 const { once, EventEmitter } = require('node:events');
-const { mkdtemp, rm } = require('node:fs/promises');
+const {
+  mkdtemp,
+  rm,
+  mkdir,
+  stat,
+  writeFile,
+  readdir,
+} = require('node:fs/promises');
 const { tmpdir } = require('node:os');
 const { createServer } = require('node:net');
 const { createSocket } = require('node:dgram');
@@ -32,13 +39,37 @@ async function run() {
   const dir = await mkdtemp(tmpdir() + '/lasso-core-');
   const path = dir + '/control.sock';
   const config = { get: (k) => (k === 'coreSocket' ? path : 'rust') };
-  const daemon = spawn('http-engine/target/release/lasso-core', [path], {
-    stdio: 'inherit',
-  });
+  const storage = dir + '/state';
+  await mkdir(storage, { mode: 0o700 });
+  const start = () =>
+    spawn('http-engine/target/release/lasso-core', [path, storage], {
+      stdio: 'inherit',
+    });
+  const udp = createSocket('udp4');
+  let packets = 0;
+  udp.on('message', () => packets++);
+  udp.bind(0, '127.0.0.1');
+  await once(udp, 'listening');
+  let daemon = start();
   const senders = [];
   let core = new MediaCore(config);
   const status = () => core.call({ op: 'status' });
   const row = async () => (await status()).streams[0];
+  const reboot = async (damage = false) => {
+    core.onModuleDestroy();
+    daemon.kill('SIGKILL');
+    await once(daemon, 'exit');
+    if (damage) await writeFile(storage + '/recovery.json', '{');
+    daemon = start();
+    core = new MediaCore(config);
+    // No bootstrap or commands to start channels: only observe the new core.
+    await until(() =>
+      status().then(
+        () => true,
+        () => false,
+      ),
+    );
+  };
   try {
     await until(() =>
       status().then(
@@ -84,7 +115,7 @@ async function run() {
       number: 1,
       name: 'Test',
       inputs,
-      output: '',
+      output: `udp://127.0.0.1:${udp.address().port}`,
       httpEnabled: true,
     };
     const profile = {
@@ -166,12 +197,47 @@ async function run() {
     }
     await engine.restart();
     await until(() => engine.stats.isRunning);
-    assert(await engine.dispose());
+    const selected = (await row()).inputNumber;
+    assert.equal((await stat(storage + '/recovery.json')).mode & 0o777, 0o600);
+    await reboot();
     await consume;
+    assert.equal((await status()).recovery.restored, 1);
+    const baseline = packets;
+    await until(
+      async () => packets > baseline + 10 && (await row()).state === 'running',
+    );
+    assert.equal((await row()).inputNumber, selected);
+    const resumed = await fetch(url, { signal: AbortSignal.timeout(10000) });
+    assert.equal(resumed.status, 200);
+    const reader = resumed.body.getReader();
+    assert((await reader.read()).value.length > 0);
+    await mkdir(storage + '/.recovery.tmp');
+    await assert.rejects(core.call({ op: 'stop', id: 1 }));
+    assert((await status()).recovery.failed);
+    assert((await reader.read()).value.length > 0);
+    await reader.cancel();
+    await rm(storage + '/.recovery.tmp', { recursive: true });
+    await until(async () => !(await status()).recovery.failed);
+    engine = await attach();
+    assert(await engine.dispose());
     assert.equal((await status()).streams.length, 0);
     assert.equal((await fetch(url)).status, 404);
+    await core.call({ op: 'http', action: 'stop' });
+    await reboot();
+    assert.equal((await status()).streams.length, 0);
+    assert.equal((await status()).http.started, 0);
+    await reboot(true);
+    assert.equal((await status()).recovery.skipped, 1);
+    assert(
+      (await readdir(storage)).some((name) =>
+        name.startsWith('recovery.invalid-'),
+      ),
+    );
+    await core.call({ op: 'http', action: 'ensure', settings });
+    assert((await status()).recovery.saved);
     console.log('lasso-core smoke OK');
   } finally {
+    udp.close();
     core.onModuleDestroy();
     for (const sender of senders) sender.kill();
     daemon.kill();

@@ -67,8 +67,21 @@
     el('playlistUrl').textContent =
       started && settings.playlist.enabled ? base + settings.playlist.path : '';
     el('pending').hidden = !data.pending;
-    el('error').hidden = !data.error;
-    el('error').textContent = data.error;
+    const recovery = data.recovery;
+    const warnings = [data.error];
+    if (recovery?.enabled) {
+      el('summary').textContent += recovery.failed
+        ? ' · Снимок не обновлён'
+        : recovery.saved
+          ? ` · Снимок сохранён · Восстановлено при запуске: ${recovery.restored}`
+          : ' · Ожидание первого снимка';
+      if (recovery.failed) warnings.push('Ошибка записи состояния ядра. Проверьте диск и права перед перезапуском.');
+      if (recovery.skipped) warnings.push('При восстановлении пропущены данные. Проверьте каналы и журнал lasso-core.');
+    } else if (recovery) {
+      el('summary').textContent += ' · Автовосстановление выключено';
+    }
+    el('error').textContent = warnings.filter(Boolean).join(' ');
+    el('error').hidden = !el('error').textContent;
     el('restart').disabled = !settings.enabled;
     el('restart').textContent = started
       ? 'Перезапустить HTTP'

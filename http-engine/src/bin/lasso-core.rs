@@ -2,6 +2,8 @@
 mod http;
 #[path = "../core/process.rs"]
 mod process;
+#[path = "../core/recovery.rs"]
+mod recovery;
 
 use serde_json::{json, Value};
 use std::{
@@ -36,7 +38,12 @@ fn now() -> u64 {
         .as_secs()
 }
 
-async fn request(mut socket: UnixStream, state: Shared, lock: Rc<Mutex<()>>) -> io::Result<()> {
+async fn request(
+    mut socket: UnixStream,
+    state: Shared,
+    lock: Rc<Mutex<()>>,
+    store: Rc<recovery::Store>,
+) -> io::Result<()> {
     let mut line = Vec::new();
     timeout(
         Duration::from_secs(3),
@@ -64,17 +71,35 @@ async fn request(mut socket: UnixStream, state: Shared, lock: Rc<Mutex<()>>) -> 
     let response = if op == "status" {
         let s = state.borrow();
         let streams: Vec<_> = s.streams.values().map(|c| c.status()).collect();
-        json!({"streams":streams,"http":s.web.status()})
+        json!({"streams":streams,"http":s.web.status(),"recovery":store.status()})
     } else {
         let _guard = timeout(Duration::from_secs(4), lock.lock()).await?;
-        if op == "http" {
+        // Persist stop intent first: a confirmed stop must survive power loss.
+        let stopping = match op {
+            "stop" if id > 0 => Some(id),
+            "http"
+                if req["action"] == "stop"
+                    || (req["action"] != "ensure" && req["settings"]["enabled"] == false) =>
+            {
+                Some(0)
+            }
+            _ => None,
+        };
+        let result = if stopping.is_some() && store.save(&state, stopping).await.is_err() {
+            Err(invalid())
+        } else if op == "http" {
             http::change(&state, &req).await
         } else if id > 0 {
             process::change(&state, id, &req).await
         } else {
             Err(invalid())
+        };
+        if result.is_ok() {
+            let _ = store.save(&state, None).await;
+        } else if stopping.is_some() {
+            store.dirty()
         }
-        .unwrap_or_else(|_| json!({"error":true}))
+        result.unwrap_or_else(|_| json!({"error":true}))
     };
     timeout(
         Duration::from_secs(3),
@@ -83,7 +108,7 @@ async fn request(mut socket: UnixStream, state: Shared, lock: Rc<Mutex<()>>) -> 
     .await??;
     Ok(())
 }
-async fn run(path: PathBuf) -> io::Result<()> {
+async fn run(path: PathBuf, storage: Option<PathBuf>) -> io::Result<()> {
     let parent = path.parent().ok_or_else(invalid)?;
     let meta = std::fs::symlink_metadata(parent)?;
     let uid = unsafe { libc::geteuid() };
@@ -108,23 +133,26 @@ async fn run(path: PathBuf) -> io::Result<()> {
     }
     let listener = UnixListener::bind(path)?;
     let state = Shared::default();
+    let store = recovery::Store::load(storage, &state).await?;
     let lock = Rc::new(Mutex::new(()));
     let limit = Rc::new(Semaphore::new(512));
     let mut tick = tokio::time::interval(Duration::from_millis(200));
+    let mut flush = tokio::time::interval(Duration::from_secs(2));
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
         tokio::select! {
             _=tick.tick()=>{
-                process::tick(&state);
+                if process::tick(&state){store.dirty()}
                 http::tick(&state,lock.clone());
             }
+            _=flush.tick()=>store.flush(&state,&lock),
             conn=listener.accept()=>{
                 let Ok((socket,_))=conn else{continue};
                 if !socket.peer_cred().is_ok_and(|cred|cred.uid()==uid)||limit.available_permits()==0{continue}
-                let (s,l,cap)=(state.clone(),lock.clone(),limit.clone());
+                let (s,l,cap,store)=(state.clone(),lock.clone(),limit.clone(),store.clone());
                 tokio::task::spawn_local(async move{
                     let Ok(_permit)=cap.try_acquire() else{return};
-                    let _=request(socket,s,l).await;
+                    let _=request(socket,s,l,store).await;
                 });
             }
         }
@@ -135,5 +163,8 @@ fn main() -> io::Result<()> {
     let rt = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;
-    tokio::task::LocalSet::new().block_on(&rt, run(path.into()))
+    tokio::task::LocalSet::new().block_on(
+        &rt,
+        run(path.into(), std::env::args_os().nth(2).map(PathBuf::from)),
+    )
 }

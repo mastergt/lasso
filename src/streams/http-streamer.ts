@@ -43,6 +43,7 @@ export class HttpStreamer {
   private started = 0;
   private timer?: NodeJS.Timeout;
   private error = '';
+  private recovery?: Snapshot['recovery'];
   constructor(
     private readonly db: DbService,
     private readonly config: ConfigService,
@@ -74,6 +75,7 @@ export class HttpStreamer {
   }
   private snapshot = (snapshot?: Snapshot) => {
     if (this.closing || this.syncing) return;
+    this.recovery = snapshot?.recovery;
     if (!snapshot) {
       this.started = 0;
       this.coreReports.clear();
@@ -461,6 +463,7 @@ export class HttpStreamer {
       port,
       started: this.started,
       error: this.error,
+      recovery: this.recovery,
       pending:
         settings.enabled !== this.running ||
         (settings.enabled &&

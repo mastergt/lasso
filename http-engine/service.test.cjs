@@ -39,10 +39,11 @@ test('systemd replaces the target user and both paths in the example', () => {
   assert.match(text, /^WorkingDirectory=\/opt\/demo$/m);
   assert.ok(
     text.includes(
-      `ExecStart=/opt/demo/http-engine/target/release/lasso-core ${socket}\n`,
+      `ExecStart=/opt/demo/http-engine/target/release/lasso-core ${socket} /var/lib/lasso-core\n`,
     ),
   );
   assert.match(text, /RuntimeDirectoryMode=0700/);
+  assert.match(text, /StateDirectory=lasso-core\nStateDirectoryMode=0700/);
   assert.equal(socket, '/run/lasso-core/control.sock');
 });
 test('OpenRC uses supervise-daemon and a private runtime directory', () => {
@@ -50,6 +51,10 @@ test('OpenRC uses supervise-daemon and a private runtime directory', () => {
   assert.match(text, /^supervisor=supervise-daemon$/m);
   assert.match(text, /command_user="stream"/);
   assert.match(text, /checkpath -d -m 0700/);
+  assert.match(
+    text,
+    /command_args="\/run\/lasso-core\/control.sock \/var\/lib\/lasso-core"/,
+  );
   execFileSync('sh', ['-n'], { input: text });
 });
 test('Bash starts in the project directory with a private socket', () => {
@@ -57,7 +62,7 @@ test('Bash starts in the project directory with a private socket', () => {
   assert.equal(socket, '/opt/demo/.lasso-run/control.sock');
   assert.ok(
     text.includes(
-      `exec '/opt/demo/http-engine/target/release/lasso-core' '${socket}'`,
+      `exec '/opt/demo/http-engine/target/release/lasso-core' '${socket}' '/opt/demo/.lasso-run/state'`,
     ),
   );
   execFileSync('bash', ['-n'], { input: text });

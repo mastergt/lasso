@@ -9,14 +9,14 @@ use std::{
 };
 use tokio::sync::broadcast;
 
-#[derive(Deserialize)]
+#[derive(Deserialize, serde::Serialize)]
 struct Source {
     uri: String,
     priority: u64,
     broken: bool,
     args: Vec<String>,
 }
-#[derive(Deserialize)]
+#[derive(Deserialize, serde::Serialize)]
 struct Plan {
     id: u64,
     name: String,
@@ -97,6 +97,14 @@ fn busy(output: &str, except: Option<u32>) -> io::Result<bool> {
     Ok(false)
 }
 impl Channel {
+    pub fn snapshot(&self) -> Value {
+        let resume = if self.live.as_ref().is_some_and(|l| l.terminating.is_none()) {
+            Some(self.index)
+        } else {
+            self.fallback
+        };
+        json!({"plan":self.plan,"resume":resume,"fallback":self.fallback})
+    }
     pub fn subscribe(&self, pid: u64) -> Option<broadcast::Receiver<Arc<[u8]>>> {
         self.live
             .as_ref()
@@ -269,7 +277,6 @@ async fn read(state: Shared, mut stream: UnixStream, id: u64, pid: u32, kind: u8
                         l.time = l.time.max(time);
                         if l.running.get_or_insert(l.last).elapsed() >= Duration::from_secs(60) {
                             c.failures = 0;
-                            c.fallback = None
                         }
                     }
                 }
@@ -290,11 +297,19 @@ fn terminate(l: &mut Live) {
         l.terminating = Some(Instant::now());
     }
 }
-pub fn tick(state: &Shared) {
+pub fn tick(state: &Shared) -> bool {
+    let mut changed = false;
     let State { streams, web } = &mut *state.borrow_mut();
     for (&id, c) in streams {
         if let Some(l) = &mut c.live {
+            if l.running
+                .is_some_and(|t| t.elapsed() >= Duration::from_secs(60))
+                && c.fallback.take().is_some()
+            {
+                changed = true;
+            }
             if let Ok(Some(exit)) = l.child.try_wait() {
+                changed = true;
                 let broken = exit.code() == Some(8) || l.terminating.is_some();
                 c.live = None;
                 web.control(json!({"op":"reset","id":id}));
@@ -308,6 +323,7 @@ pub fn tick(state: &Shared) {
                 terminate(l)
             }
         } else if !c.stopping && c.retry.is_some_and(|t| Instant::now() >= t) {
+            changed = true;
             c.retries += 1;
             c.recent.retain(|t| t.elapsed() < Duration::from_secs(10));
             c.recent.push_back(Instant::now());
@@ -321,6 +337,7 @@ pub fn tick(state: &Shared) {
             }
         }
     }
+    changed
 }
 async fn stop(state: &Shared, id: u64) -> io::Result<()> {
     let start = Instant::now();
@@ -344,7 +361,24 @@ async fn stop(state: &Shared, id: u64) -> io::Result<()> {
     }
 }
 pub async fn change(state: &Shared, id: u64, req: &Value) -> io::Result<Value> {
-    let op = req["op"].as_str().ok_or_else(invalid)?;
+    apply(state, id, req, false).await
+}
+pub async fn restore(state: &Shared, entry: &Value) -> io::Result<()> {
+    let id = entry["plan"]["id"]
+        .as_u64()
+        .filter(|id| *id > 0)
+        .ok_or_else(invalid)?;
+    if state.borrow().streams.contains_key(&id) {
+        return Err(invalid());
+    }
+    apply(state, id, entry, true).await.map(|_| ())
+}
+async fn apply(state: &Shared, id: u64, req: &Value, restoring: bool) -> io::Result<Value> {
+    let op = if restoring {
+        "ensure"
+    } else {
+        req["op"].as_str().ok_or_else(invalid)?
+    };
     if op == "stop" {
         stop(state, id).await?;
         let mut s = state.borrow_mut();
@@ -420,15 +454,30 @@ pub async fn change(state: &Shared, id: u64, req: &Value) -> io::Result<Value> {
             n != id
                 && ((!plan.output.is_empty() && c.plan.output == plan.output)
                     || (plan.path.is_some() && c.plan.path == plan.path))
-        }) || busy(
-            &plan.output,
-            s.streams
-                .get(&id)
-                .and_then(|c| c.live.as_ref().map(|l| l.pid)),
-        )? {
+        }) || (!restoring
+            && busy(
+                &plan.output,
+                s.streams
+                    .get(&id)
+                    .and_then(|c| c.live.as_ref().map(|l| l.pid)),
+            )?)
+        {
             return Err(io::ErrorKind::AddrInUse.into());
         }
     }
+    let position = |value: &Value| -> io::Result<Option<usize>> {
+        if !restoring || value.is_null() {
+            return Ok(None);
+        }
+        let index = value
+            .as_u64()
+            .and_then(|n| usize::try_from(n).ok())
+            .filter(|&n| n < plan.inputs.len())
+            .ok_or_else(invalid)?;
+        Ok(Some(index))
+    };
+    let resume = position(&req["resume"])?;
+    let fallback = position(&req["fallback"])?;
     stop(state, id).await?;
     let mut s = state.borrow_mut();
     let mut c = Channel {
@@ -439,14 +488,14 @@ pub async fn change(state: &Shared, id: u64, req: &Value) -> io::Result<Value> {
         retries: 0,
         recent: VecDeque::new(),
         retry: None,
-        fallback: None,
+        fallback,
         stopping: false,
         logs: VecDeque::new(),
         lines: 0,
     };
     s.web
         .control(c.open().unwrap_or_else(|| json!({"op":"remove","id":id})));
-    if c.launch(state, None).is_err() {
+    if c.launch(state, resume).is_err() {
         c.schedule()
     }
     let reply = c.status();

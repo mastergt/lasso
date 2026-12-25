@@ -45,7 +45,17 @@ type Row = Pick<
   logs: [number, string][];
   broken: string[];
 };
-export type Snapshot = { streams: Row[]; http: CoreHttp };
+export type Snapshot = {
+  streams: Row[];
+  http: CoreHttp;
+  recovery?: {
+    enabled: boolean;
+    saved: boolean;
+    failed: boolean;
+    restored: number;
+    skipped: number;
+  };
+};
 const labels = {
   running: 'Работает',
   starting: 'Запускается',

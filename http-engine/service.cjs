@@ -94,6 +94,7 @@ function render(type, user, dir) {
   const exe = `${dir}/http-engine/target/release/lasso-core`;
   const runtime = type === 'bash' ? `${dir}/.lasso-run` : '/run/lasso-core';
   const socket = `${runtime}/control.sock`;
+  const storage = type === 'bash' ? `${runtime}/state` : '/var/lib/lasso-core';
   if (Buffer.byteLength(socket) > 107)
     throw Error(
       'Слишком длинный путь Unix-сокета. Используйте более короткий --dir.',
@@ -104,7 +105,7 @@ function render(type, user, dir) {
       .readFileSync(path.join(__dirname, 'lasso-core.service.example'), 'utf8')
       .replace(/^User=.*$/m, `User=${user}`)
       .replace(/^WorkingDirectory=.*$/m, `WorkingDirectory=${dir}`)
-      .replace(/^ExecStart=.*$/m, `ExecStart=${exe} ${socket}`);
+      .replace(/^ExecStart=.*$/m, `ExecStart=${exe} ${socket} ${storage}`);
     instructions = `sudo install -m 0644 generated-services/lasso-core.service /etc/systemd/system/lasso-core.service
 sudo systemctl daemon-reload
 sudo systemctl enable --now lasso-core
@@ -115,7 +116,7 @@ description="Lasso FFmpeg and HTTP supervisor"
 supervisor=supervise-daemon
 directory="${dir}"
 command="${exe}"
-command_args="${socket}"
+command_args="${socket} ${storage}"
 command_user="${user}"
 umask=0077
 rc_ulimit="-n 16384"
@@ -128,7 +129,7 @@ depend() {
 }
 
 start_pre() {
-    checkpath -d -m 0700 -o "$command_user" "${runtime}"
+    checkpath -d -m 0700 -o "$command_user" "${runtime}" "${storage}"
 }
 `;
     instructions = `sudo install -m 0755 generated-services/lasso-core /etc/init.d/lasso-core
@@ -144,8 +145,8 @@ if [[ $EUID == 0 || $(id -un) != '${user}' ]]; then
     exit 1
 fi
 cd '${dir}'
-mkdir -p -m 0700 -- '${runtime}'
-exec '${exe}' '${socket}'
+mkdir -p -m 0700 -- '${storage}'
+exec '${exe}' '${socket}' '${storage}'
 `;
     instructions = `От пользователя ${user} в отдельном терминале:
 bash generated-services/start-lasso-core.sh
