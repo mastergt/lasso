@@ -3,6 +3,7 @@ import {
   ConflictException,
   Injectable,
   Logger,
+  Optional,
 } from '@nestjs/common';
 import {
   createServer,
@@ -15,6 +16,7 @@ import { ConfigService } from '../config/config.service';
 import { defaults, HttpSettings, validateHttp } from './http-settings';
 import { TsChannel } from './ts-channel';
 import { RustHttp } from './rust-http';
+import { MediaCore, CoreHttp, Snapshot } from './media-core';
 
 @Injectable()
 export class HttpStreamer {
@@ -26,8 +28,15 @@ export class HttpStreamer {
   private retry?: NodeJS.Timeout;
   private closing = false;
   private readonly useRust: boolean;
+  private coreReports: RustHttp['reports'] = new Map();
+  private coreDropped = 0;
+  private syncing = false;
+  private nextSync = 0;
+  private get reports() {
+    return this.core?.path ? this.coreReports : this.rust?.reports;
+  }
   private get running() {
-    return !!(this.server || this.rust);
+    return !!(this.server || this.rust || this.started);
   }
   private active = defaults;
   private networks = validateHttp(defaults);
@@ -37,17 +46,24 @@ export class HttpStreamer {
   constructor(
     private readonly db: DbService,
     private readonly config: ConfigService,
+    @Optional() private readonly core?: MediaCore,
   ) {
     this.useRust = config.get('httpEngine') === 'rust';
+    if (core?.path) core.web = this.snapshot;
   }
 
   async onApplicationBootstrap() {
+    if (this.core?.path) {
+      await this.reload(true);
+      return;
+    }
     await this.reload();
     this.timer = setInterval(() => this.tick(), 1000);
     this.timer.unref();
   }
   onModuleDestroy() {
     this.closing = true;
+    if (this.core?.path) this.core.web = undefined;
     this.staging?.close();
     clearInterval(this.timer);
     this.stop();
@@ -56,8 +72,59 @@ export class HttpStreamer {
   private async saved(): Promise<HttpSettings> {
     return (await this.db.storage.getData('/settings')).httpServer ?? defaults;
   }
-  async reload() {
+  private snapshot = (snapshot?: Snapshot) => {
+    if (this.closing || this.syncing) return;
+    if (!snapshot) {
+      this.started = 0;
+      this.coreReports.clear();
+      this.error = 'Нет связи с lasso-core';
+      return;
+    }
+    const active = new Set<number>();
+    for (const row of snapshot.streams) {
+      if (!row.path) continue;
+      active.add(row.number);
+      const channel =
+        this.channels.get(row.number) ?? new TsChannel(row.name, this.active);
+      channel.name = row.name;
+      channel.path = row.path;
+      this.channels.set(row.number, channel);
+    }
+    for (const id of this.channels.keys())
+      if (!active.has(id)) this.channels.delete(id);
+    this.coreStatus(snapshot.http);
+    if (!snapshot.http.settings && Date.now() >= this.nextSync) {
+      this.nextSync = Date.now() + 5000;
+      void this.db.mutations.run(() => this.reload(true));
+    }
+  };
+  private coreStatus(http: CoreHttp) {
+    this.coreDropped = http.dropped;
+    if (http.settings) this.active = http.settings;
+    this.started = http.started;
+    this.error = http.retry ? 'lasso-core восстанавливает HTTP-сервер' : '';
+    this.coreReports = new Map(http.channels.map((c) => [c.id, c]));
+  }
+  private async remote(action: string, settings?: HttpSettings) {
+    if (settings) this.check(settings);
+    this.syncing = true;
     try {
+      const result = await this.core.call<CoreHttp>({
+        op: 'http',
+        action,
+        settings,
+      });
+      this.coreStatus(result);
+    } finally {
+      this.syncing = false;
+    }
+  }
+  async reload(ensure = false) {
+    try {
+      if (this.core?.path) {
+        await this.remote(ensure ? 'ensure' : 'apply', await this.saved());
+        return;
+      }
       await this.apply(await this.saved());
     } catch {
       this.error ||=
@@ -103,7 +170,7 @@ export class HttpStreamer {
   }
   live(id: number) {
     const ch = this.channels.get(id);
-    const report = this.rust?.reports.get(id);
+    const report = this.reports?.get(id);
     return {
       path: ch?.path,
       receiving: report?.receiving ?? !!ch?.receiving,
@@ -116,7 +183,7 @@ export class HttpStreamer {
   metrics(id: number) {
     const ch = this.channels.get(id);
     if (!ch || !this.running) return;
-    const report = this.rust?.reports.get(id);
+    const report = this.reports?.get(id);
     const clients = report?.clients ?? Array.from(ch.clients);
     return {
       clients: clients.length,
@@ -318,6 +385,36 @@ export class HttpStreamer {
   }
   async change(action: string, settings?: HttpSettings) {
     return this.db.mutations.run(async () => {
+      if (this.core?.path) {
+        if (action === 'stop') return this.remote('stop');
+        if (action === 'restart') {
+          const saved = await this.saved();
+          if (!saved.enabled)
+            throw new BadRequestException('Сначала включите HTTP-вещание');
+          return this.remote('restart', saved);
+        }
+        if (!settings || !['save', 'apply'].includes(action))
+          throw new BadRequestException();
+        this.check(settings);
+        const previous = { ...this.active, enabled: this.running };
+        const next =
+          action === 'save'
+            ? {
+                ...settings,
+                host: previous.host,
+                port: previous.port,
+                enabled: previous.enabled,
+              }
+            : settings;
+        await this.remote('apply', next);
+        try {
+          await this.db.storage.push('/settings/httpServer', settings);
+        } catch (error) {
+          await this.remote('apply', previous);
+          throw error;
+        }
+        return;
+      }
       if (action === 'save' || action === 'apply') {
         if (!settings) throw new BadRequestException();
         this.check(settings);
@@ -354,8 +451,12 @@ export class HttpStreamer {
     const { host, port } = this.active;
     return {
       settings,
-      engine: this.useRust ? 'Rust' : 'Node.js',
-      droppedBytes: this.rust?.dropped ?? 0,
+      engine: this.core?.path
+        ? 'Rust · lasso-core'
+        : this.useRust
+          ? 'Rust'
+          : 'Node.js',
+      droppedBytes: this.rust?.dropped ?? this.coreDropped,
       host,
       port,
       started: this.started,
@@ -365,7 +466,7 @@ export class HttpStreamer {
         (settings.enabled &&
           (host !== settings.host || port !== settings.port)),
       channels: Array.from(this.channels, ([number, ch]) => {
-        const report = this.rust?.reports.get(number);
+        const report = this.reports?.get(number);
         return {
           number,
           path: ch.path,

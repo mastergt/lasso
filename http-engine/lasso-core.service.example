@@ -1,0 +1,21 @@
+[Unit]
+Description=Lasso FFmpeg and HTTP supervisor
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=lasso
+WorkingDirectory=/opt/lasso
+RuntimeDirectory=lasso-core
+RuntimeDirectoryMode=0700
+UMask=0077
+ExecStart=/opt/lasso/http-engine/target/release/lasso-core /run/lasso-core/control.sock
+Restart=on-failure
+RestartSec=3
+KillMode=control-group
+NoNewPrivileges=true
+LimitNOFILE=16384
+
+[Install]
+WantedBy=multi-user.target

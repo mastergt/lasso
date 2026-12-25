@@ -8,6 +8,7 @@ import {
 import { LoggerService } from '../logger/logger.service';
 import { DbService } from '../db/db.service';
 import { FfmpegEngineService } from './ffmpeg.engine.service';
+import { CoreEngine, MediaCore, Snapshot } from './media-core';
 import {
   FfprobeResult,
   Stream,
@@ -25,6 +26,8 @@ import { HttpStreamer } from './http-streamer';
 import { MediaMonitor } from './media-monitor';
 import { livePath, validatePaths } from './http-settings';
 
+type Engine = FfmpegEngineService | CoreEngine;
+
 @Injectable()
 export class StreamsService {
   private readonly prefix = '[StreamsService]';
@@ -32,13 +35,17 @@ export class StreamsService {
     isFfmpegLogParse: false,
     ffmpegLogParseInterval: 100,
   };
-  private runningStreams: FfmpegEngineService[] = [];
+  private runningStreams: Engine[] = [];
   private readonly outputs = new Set<string>();
   private closing = false;
   private revision = 0;
   private initialized = false;
   get isReady() {
-    return this.initialized && !this.closing;
+    return (
+      this.initialized &&
+      !this.closing &&
+      (!this.core?.path || this.core.online)
+    );
   }
   private readonly startup = new AbortController();
   constructor(
@@ -48,6 +55,7 @@ export class StreamsService {
     @Optional() private readonly mediaPolicy: MediaPolicy = new MediaPolicy(),
     @Optional() private readonly http?: HttpStreamer,
     @Optional() private readonly monitor?: MediaMonitor,
+    @Optional() private readonly core?: MediaCore,
   ) {
     this.db.isDbReady.once('yes', this.ready);
     this.eventService.eventPipe.on('configUpd', this.configure);
@@ -56,7 +64,8 @@ export class StreamsService {
   }
 
   private readonly cycle = ({ stream }: { stream: number }) => {
-    this.findRunningStream(stream)?.onCycle();
+    const engine = this.findRunningStream(stream);
+    if (!(engine instanceof CoreEngine)) engine?.onCycle();
   };
 
   private readonly configure = (data: Partial<StreamOptions>) => {
@@ -102,6 +111,13 @@ export class StreamsService {
 
   async importConfiguration(bytes: Buffer) {
     await this.db.mutations.run(async () => {
+      if (
+        this.core?.path &&
+        (await this.core.call<Snapshot>({ op: 'status' })).streams.length
+      )
+        throw new ConflictException(
+          'Остановите все потоки lasso-core перед импортом',
+        );
       if (this.closing || this.runningStreams.length) {
         throw new ConflictException('Остановите все потоки перед импортом');
       }
@@ -134,7 +150,9 @@ export class StreamsService {
     this.eventService.eventPipe.off('brokenStreamInput', this.broken);
     this.eventService.eventPipe.off('cycleRestart', this.cycle);
     await Promise.all(
-      this.runningStreams.map((engine) => this.release(engine)),
+      this.runningStreams.map((engine) =>
+        engine instanceof CoreEngine ? engine.detach() : this.release(engine),
+      ),
     );
   }
   public async findAllStreams(): Promise<Stream[]> {
@@ -159,8 +177,8 @@ export class StreamsService {
       this.http?.checkPath(stream.number, livePath(stream));
     if (stream.disabledOutput) this.mediaPolicy.uri(stream.disabledOutput);
   }
-  public async findAllOnlineStreams(): Promise<FfmpegEngineService[]> {
-    const onlineStreams: FfmpegEngineService[] = this.runningStreams;
+  public async findAllOnlineStreams(): Promise<Engine[]> {
+    const onlineStreams: Engine[] = this.runningStreams;
     return onlineStreams;
   }
   /**
@@ -191,7 +209,7 @@ export class StreamsService {
     }
     if (revision === this.revision && !this.closing) this.initialized = true;
   }
-  public findRunningStream(streamNumber: number): FfmpegEngineService {
+  public findRunningStream(streamNumber: number): Engine {
     const number = normalizeStreamNumber(streamNumber);
     return this.runningStreams.find(
       (stream) => Number(stream.params.number) === number,
@@ -305,17 +323,21 @@ export class StreamsService {
       const index = streams.findIndex((row) => Number(row.number) === number);
       if (index < 0) throw new NotFoundException('Поток не найден');
       const current = streams[index];
+      const engine = this.findRunningStream(number);
+      if (this.core?.path) {
+        if (engine) await this.release(engine);
+        else await this.core.call({ op: 'stop', id: number });
+      }
       await this.persistStream(index, current, {
         ...current,
         number,
         isActive: false,
       });
-      const engine = this.findRunningStream(number);
-      if (engine) return { done: this.release(engine) };
+      if (engine && !this.core?.path) return { done: this.release(engine) };
     });
     await command?.done;
   }
-  private async release(engine: FfmpegEngineService) {
+  private async release(engine: Engine) {
     if (!(await engine.dispose()))
       throw new ConflictException('Не подтверждена остановка FFmpeg');
     this.runningStreams = this.runningStreams.filter((row) => row !== engine);
@@ -329,6 +351,10 @@ export class StreamsService {
       if (!configured) throw new NotFoundException('Поток не найден');
       const existing = this.findRunningStream(number);
       if (existing?.stats.desiredRunning) {
+        if (existing instanceof CoreEngine) {
+          await existing.start(true);
+          return;
+        }
         void existing.start();
         return;
       }
@@ -343,7 +369,7 @@ export class StreamsService {
         throw new BadRequestException('Профиль FFmpeg не найден');
       }
       await this.saveStream(stream, true);
-      await this.startStream(stream, profiles);
+      await this.startStream(stream, profiles, true);
     });
   }
   public async updateStream(stream: Stream): Promise<boolean> {
@@ -409,6 +435,18 @@ export class StreamsService {
         };
       });
       await this.saveStream({ ...current, inputs });
+      if (engine instanceof CoreEngine)
+        engine.health(
+          Object.fromEntries(
+            inputs
+              .filter(
+                (i) =>
+                  results.has(i.uri) &&
+                  (!engine.stats.processAlive || i.uri !== engine.uri),
+              )
+              .map((i) => [i.uri, i.isBroken]),
+          ),
+        );
     });
   }
   private async saveStream(stream: Stream, activate = false): Promise<boolean> {
@@ -535,6 +573,8 @@ export class StreamsService {
       if (index < 0) return false;
       const engine = this.findRunningStream(number);
       if (engine) await this.release(engine);
+      else if (this.core?.path)
+        await this.core.call({ op: 'stop', id: number });
       await this.db.storage.delete(`/streams[${index}]`);
       this.eventService.eventPipe.emit('streamDeleted', number);
       return true;
@@ -549,7 +589,11 @@ export class StreamsService {
     }
     return i;
   }
-  private async startStream(stream: Stream, profiles: Profile[]) {
+  private async startStream(
+    stream: Stream,
+    profiles: Profile[],
+    explicit = false,
+  ) {
     if (this.closing || this.findRunningStream(stream.number)) return;
     if (
       !stream.ffmpegProfile ||
@@ -571,7 +615,18 @@ export class StreamsService {
       );
       return;
     } else {
-      if (stream.isActive)
+      if (stream.isActive && this.core?.path) {
+        const engine = new CoreEngine(
+          this.core,
+          structuredClone(stream),
+          profileParams,
+          this.mediaPolicy,
+          this.eventService.eventPipe,
+          this.monitor,
+        );
+        this.runningStreams.push(engine);
+        await engine.start(explicit);
+      } else if (stream.isActive)
         this.runningStreams.push(
           new FfmpegEngineService(
             this.logger,
