@@ -4,6 +4,44 @@
   const notice = document.getElementById('inputNotice');
   const buttons = [...document.querySelectorAll('[data-check-input]')];
   const rows = [...panel.querySelectorAll('[data-input-result]')];
+  const form = document.getElementById('automationForm');
+  if (form)
+    form.onsubmit = async (event) => {
+      event.preventDefault();
+      const failover = document.getElementById('qualityFailover').checked;
+      const preferred = document.getElementById('preferredInput').value;
+      if (
+        (failover || preferred) &&
+        !confirm(
+          'Разрешить автоматический перезапуск FFmpeg при смене входа? Возможен краткий перерыв вещания.',
+        )
+      )
+        return;
+      const button = form.querySelector('button');
+      button.disabled = true;
+      try {
+        const response = await fetch(
+          `/streams/${panel.dataset.channel}/automation`,
+          {
+            method: 'PUT',
+            headers: {
+              'Content-Type': 'application/json',
+              'X-CSRF-Token': document.querySelector('meta[name=csrf-token]')
+                .content,
+            },
+            body: JSON.stringify({ failover, preferred }),
+            signal: AbortSignal.timeout(6000),
+          },
+        );
+        if (!response.ok)
+          throw Error((await response.json()).message || 'Ошибка сохранения');
+        location.reload();
+      } catch (error) {
+        document.getElementById('automationMessage').textContent =
+          error.message;
+        button.disabled = false;
+      }
+    };
   let timer,
     active = false,
     version = 0;
@@ -27,6 +65,7 @@
         ? `Последний замер: ${r.state} · ${(r.bps / 1e6).toFixed(2)} Мбит/с`
         : '';
       line.textContent = [
+        r.decision,
         r.verdict,
         last,
         r.automatic && r.samples

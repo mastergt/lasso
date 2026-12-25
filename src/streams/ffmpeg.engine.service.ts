@@ -79,6 +79,45 @@ export class FfmpegEngineService {
   get inputNumber() {
     return this.stats.inputNumber;
   }
+  private launchToken = Symbol();
+  get session() {
+    return this.launchToken;
+  }
+  get stableFor() {
+    return this.stats.isRunning && this.runningSince
+      ? Date.now() - this.runningSince
+      : 0;
+  }
+
+  private fallbackUri?: string;
+  // Keep the last working input for one retry until the trial is stable.
+  async tryInput(uri: string) {
+    if (
+      !this.stats.isRunning ||
+      !this.stats.processAlive ||
+      !this.stats.desiredRunning ||
+      this.disposed ||
+      this.stopping ||
+      !this.child ||
+      uri === this.uri ||
+      !this.config.inputs.some((i) => i.uri === uri && i.isActive)
+    )
+      return false;
+    this.mediaPolicy.arguments(
+      this.profile,
+      uri,
+      this.config.output,
+      this.config.httpEnabled,
+    );
+    if (this.httpOutputPath)
+      this.http?.checkPath(this.number, this.httpOutputPath);
+    this.cancel();
+    this.fallbackUri = this.uri;
+    const id = this.generation;
+    if (!(await this.terminate()) || !this.active(id)) return false;
+    await this.launch(id, uri);
+    return this.active(id) && this.uri === uri && !!this.stats.processAlive;
+  }
 
   // Настройки команды фиксируются до ручного рестарта. Доступность URI меняется независимо.
   private snapshot(stream: Stream, profile: Profile) {
@@ -95,6 +134,7 @@ export class FfmpegEngineService {
   }
 
   private cancel() {
+    this.fallbackUri = undefined;
     this.generation++;
     clearTimeout(this.timer);
     this.check?.abort();
@@ -212,14 +252,16 @@ export class FfmpegEngineService {
     return this.stopping;
   }
 
-  private async launch(id: number) {
+  private async launch(id: number, trial?: string) {
     if (!this.active(id) || this.child) return;
     this.state('starting', 'Запускается...');
     this.stats.currentUri = '';
     this.stats.inputNumber = 0;
     try {
       const input = this.config.inputs
-        .filter((i) => i.isActive && !this.broken(i.uri))
+        .filter(
+          (i) => i.isActive && (trial ? i.uri === trial : !this.broken(i.uri)),
+        )
         .sort((a, b) => a.priority - b.priority)[0];
       if (!input) {
         this.state('waiting', 'Нет источника');
@@ -262,6 +304,7 @@ export class FfmpegEngineService {
           : ['ignore', 'pipe', 'pipe', 'pipe'],
       });
       this.outputs.add(output);
+      this.launchToken = Symbol();
       this.launched = this.config;
       this.child = child;
       this.runningSince = undefined;
@@ -303,7 +346,14 @@ export class FfmpegEngineService {
       if (!this.active(id)) return;
       this.stats.restartCount++;
       this.eventPipe.emit('restart', { stream: this.number, uri: this.uri });
-      void this.launch(id);
+      const fallback = this.fallbackUri;
+      this.fallbackUri = undefined;
+      void this.launch(
+        id,
+        this.params.inputs.some((i) => i.isActive && i.uri === fallback)
+          ? fallback
+          : undefined,
+      );
     }, delay);
   }
 
@@ -362,7 +412,10 @@ export class FfmpegEngineService {
         this.runningSince = Date.now();
         this.state('running', 'Работает');
       }
-      if (Date.now() - this.runningSince >= STABLE_MS) this.failures = 0;
+      if (Date.now() - this.runningSince >= STABLE_MS) {
+        this.failures = 0;
+        this.fallbackUri = undefined;
+      }
       arm();
       if (
         this.streamOptions.isFfmpegLogParse &&

@@ -128,6 +128,34 @@ export class StreamsController {
       throw new NotFoundException('Поток не найден');
     return res.redirect('/');
   }
+  @Put(':number/automation')
+  async automation(
+    @Param('number') value: string,
+    @Body() data: { failover: boolean; preferred: string },
+  ) {
+    const number = normalizeStreamNumber(value);
+    if (
+      typeof data?.failover !== 'boolean' ||
+      typeof data.preferred !== 'string'
+    )
+      throw new BadRequestException('Проверьте настройки автоматики');
+    const stream = await this.service.findStream(number);
+    if (!stream) throw new NotFoundException('Канал не найден');
+    const preferred = stream.inputs.find(
+      (i) => i.isActive && diagnosticId(number, i) === data.preferred,
+    );
+    if (data.preferred && !preferred)
+      throw new ConflictException('Обновите страницу: источник изменился');
+    if (data.failover || preferred) {
+      const plan = (await this.options.getOptions())?.reserveQuality;
+      if (!plan?.enabled || !plan.channels.includes(number))
+        throw new ConflictException(
+          'Добавьте канал в расписание «Качество резервных входов» в настройках.',
+        );
+    }
+    await this.service.setAutomation(number, data.failover, preferred?.uri);
+    return { saved: true };
+  }
   @UseGuards(AuthGuard)
   @View()
   @Get('logs')
@@ -147,6 +175,7 @@ export class StreamsController {
     });
     for (const el of logStreamInputs) {
       el.diagnosticId = diagnosticId(stream.number, el);
+      el.preferred = el.uri === stream.automation?.preferredUri;
       if (el.scheduled) {
         const { at, status, finishedAt } = el.scheduled;
         el.canCancel = !status;
@@ -160,7 +189,10 @@ export class StreamsController {
         el.buttonDisabled = true;
         continue;
       }
-      if (el.isBroken) {
+      if (
+        el.isBroken &&
+        !(onlineStream?.stats.processAlive && el.uri === onlineStream.uri)
+      ) {
         el.trclass = 'danger';
         el.status = 'Сломан';
         el.buttonDisabled = true;
@@ -183,6 +215,9 @@ export class StreamsController {
     this.logger.trace(logStreamInputs, this.prefix, '[logStreamInputs]');
     return {
       name: stream.name,
+      failover: !!stream.automation?.failover,
+      automationPaused: !!stream.automation?.paused,
+      preferredNumber: logStreamInputs.find((i) => i.preferred)?.priority,
       ...this.outputInfo(stream, req),
       inputs: logStreamInputs,
     };

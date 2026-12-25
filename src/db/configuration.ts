@@ -204,6 +204,17 @@ export function readConfiguration(
         }
       }
     }
+    if (stream.automation !== undefined) {
+      const a = stream.automation;
+      requireValid(
+        record(a) &&
+          typeof a.failover === 'boolean' &&
+          typeof a.paused === 'boolean' &&
+          (a.preferredUri === undefined ||
+            stream.inputs.some((i) => i.isActive && i.uri === a.preferredUri)),
+        'автоматический выбор источника',
+      );
+    }
     policy.arguments(
       profile,
       stream.inputs[0].uri,

@@ -1,4 +1,5 @@
 export interface Stream {
+  automation?: SourceAutomation;
   name: string;
   number: number;
   inputs?: StreamInput[]; // ? - временно. На переходный период.
@@ -8,6 +9,11 @@ export interface Stream {
   httpEnabled?: boolean;
   ffmpegProfile: string;
   isActive?: boolean;
+}
+export interface SourceAutomation {
+  failover: boolean;
+  preferredUri?: string;
+  paused: boolean;
 }
 
 export interface StreamInput {
@@ -32,12 +38,16 @@ export interface SwitchTask {
   finishedAt?: string;
 }
 export interface LogStream {
+  failover?: boolean;
+  automationPaused?: boolean;
+  preferredNumber?: number;
   name: string;
   number: number;
   output: string;
   inputs: LogStreamInput[];
 }
 export interface LogStreamInput extends StreamInput {
+  preferred?: boolean;
   diagnosticId?: string;
   trclass: string;
   status: string;

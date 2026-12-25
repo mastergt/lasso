@@ -226,6 +226,7 @@ describe('HTTP and WebSocket security with real AuthModule/JWT', () => {
     ['put', '/options/ffmpeglogparseinterval'],
     ['put', '/options/inputrefresh'],
     ['put', '/options/reserve-quality'],
+    ['put', '/streams/1/automation'],
     ['post', '/all/stream/start'],
     ['post', '/all/stream/stop'],
     ['post', '/upload/config'],
@@ -452,6 +453,13 @@ describe('HTTP and WebSocket security with real AuthModule/JWT', () => {
       expect(logs.text).not.toContain('data-check-input');
       await get('/streams/1/input-quality').expect(200, []);
       await post('/streams/1/input-quality').expect(403);
+      expect(logs.text).not.toContain('id="automationForm"');
+      await request(server)
+        .put('/streams/1/automation')
+        .set('Cookie', cookie)
+        .set('X-CSRF-Token', csrf)
+        .send({ failover: false, preferred: '' })
+        .expect(403);
       await request(server)
         .put('/options/reserve-quality')
         .set('Cookie', cookie)

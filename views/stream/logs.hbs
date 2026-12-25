@@ -73,7 +73,7 @@
                         {{#each inputs}}
                         <tr class=table-{{this.trclass}}>
                             <th scope="row">{{this.priority}}</th>
-                            <td>{{this.uri}}</td>
+                            <td>{{this.uri}}{{#if this.preferred}}<small>Источник возврата</small>{{/if}}</td>
                             <td>{{this.status}}
                                 {{#if this.isActive}}
                                 {{#if @root.isAdmin}}
@@ -110,10 +110,36 @@
                         {{/each}}
                     </tbody>
                 </table>
+                <section class="card mt-3">
+                    <div class="card-header">Автоматический выбор источника</div>
+                    <div class="card-body">
+                        {{#if automationPaused}}<div class="alert alert-warning">Автоматика приостановлена после переключения оператором или по времени. Сохраните настройки для возобновления.</div>{{/if}}
+                        <p>Переход по качеству: {{#if failover}}включён{{else}}выключен{{/if}} · Возврат: {{#if preferredNumber}}вход {{preferredNumber}}{{else}}выключен{{/if}}</p>
+                        {{#if isAdmin}}
+                        <form id="automationForm">
+                            <div class="form-check form-switch mb-3">
+                                <input type="checkbox" class="form-check-input" id="qualityFailover" {{#if failover}}checked{{/if}}>
+                                <label for="qualityFailover">Уходить на проверенный резерв при длительном ухудшении качества выхода</label>
+                            </div>
+                            <label for="preferredInput">Возвращаться на конкретный источник после восстановления</label>
+                            <select class="form-select" id="preferredInput">
+                                <option value="">Не возвращаться автоматически</option>
+                                {{#each inputs}}{{#if this.isActive}}
+                                <option value="{{this.diagnosticId}}" {{#if this.preferred}}selected{{/if}}>Вход {{this.priority}}</option>
+                                {{/if}}{{/each}}
+                            </select>
+                            <p class="form-text">Для местных новостей выберите вход по таблице выше. Возврат работает отдельно от перехода по качеству. Нужны две успешные плановые проверки подряд и минимум 2 минуты на текущем входе. Для HLS проверяется только наличие дорожек.</p>
+                            <p class="form-text">Канал должен быть в расписании «Качество резервных входов». Переключение перезапускает FFmpeg и может кратковременно прервать эфир. Ручное переключение и задание по времени приостанавливают автоматику.</p>
+                            <button type="submit" class="btn btn-primary">{{#if automationPaused}}Сохранить и возобновить{{else}}Сохранить автоматику{{/if}}</button>
+                            <div role="alert" id="automationMessage" class="mt-2"></div>
+                        </form>
+                        {{/if}}
+                    </div>
+                </section>
                 <section class="card mt-3" id="inputChecks" data-channel="{{number}}">
                     <div class="card-header">Диагностика входов до FFmpeg</div>
                     <div class="card-body">
-                        <p class="text-muted">Отдельное подключение до 30 секунд. HTTP MPEG-TS и UDP multicast проверяет Rust, для HLS (.m3u8) FFprobe определяет дорожки. Последняя проверка видна до 5 минут для ручного запуска и до суток для планового. Результаты не влияют на выбор источника.</p>
+                        <p class="text-muted">Отдельное подключение до 30 секунд. HTTP MPEG-TS и UDP multicast проверяет Rust, для HLS (.m3u8) FFprobe определяет дорожки. Последняя проверка видна до 5 минут для ручного запуска и до суток для планового. Ручные проверки не переключают эфир.</p>
                         <div id="inputNotice" role="alert" class="alert alert-warning" hidden></div>
                         {{#each inputs}}
                         <div data-input-result="{{this.diagnosticId}}" class="mb-2" hidden>

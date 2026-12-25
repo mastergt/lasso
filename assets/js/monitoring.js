@@ -83,6 +83,11 @@
       text(t.rate, r.bps == null ? '—' : `${(r.bps / 1e6).toFixed(2)} Мбит/с`);
       const details = r.process === label(r) ? [] : [r.process];
       if (r.input) details.push(`Вход ${r.input}`);
+      if (r.preferred)
+        details.push(
+          r.onPreferred ? 'Целевой вход' : `Возврат: ${r.preferred}`,
+        );
+      if (r.paused) details.push('Автоматика на паузе');
       if (r.source) details.push(r.source === 'UDP multicast' ? 'UDP' : 'HTTP');
       if (r.clients != null) details.push(`Клиентов: ${r.clients}`);
       text(t.detail, details.join(' · ') || 'Нет активного выхода');

@@ -24,6 +24,25 @@ describe('StreamsService CRUD', () => {
     // isDbReady намеренно не испускается: автозапуск не входит в CRUD-тесты.
   });
 
+  it('keeps the preferred URI across reordering and persists manual pause until resumed', async () => {
+    const uri = streamFixture().inputs[0].uri;
+    await service.setAutomation(1, false, uri);
+    await service.topUriPriority(1, streamFixture().inputs[1].uri);
+    const saved = memory.saved().streams[0];
+    expect(saved.inputs[1].uri).toBe(uri);
+    expect(saved.automation).toEqual({
+      preferredUri: uri,
+      paused: true,
+      failover: false,
+    });
+    await expect(
+      service.updateStream({ ...saved, inputs: saved.inputs.slice(0, 1) }),
+    ).rejects.toThrow('возврат');
+    await service.setAutomation(1, false, uri);
+    expect(memory.saved().streams[0].automation.paused).toBe(false);
+    await service.setAutomation(1, false);
+    expect(memory.saved().streams[0].automation).toBeUndefined();
+  });
   it('updates a form string ID without overwriting the last stream', async () => {
     const edited = {
       ...streamFixture(),

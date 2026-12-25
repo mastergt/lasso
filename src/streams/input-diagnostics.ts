@@ -34,6 +34,9 @@ export function diagnosticId(number: number, input: StreamInput) {
 const duration = 30000;
 const retention = 300000;
 type Result = {
+  eligible?: boolean;
+  stableSamples?: number;
+  decision?: string;
   automatic?: boolean;
   verdict?: string;
   meanKbps?: number;
@@ -211,8 +214,13 @@ export class InputDiagnostics {
       if (result.finished) return;
       result.finished = Date.now();
       result.message = message;
-      if (limits && message === 'Проверка завершена')
+      if (limits && message === 'Проверка завершена') {
         result.verdict = evaluateReserve(result, limits);
+        result.eligible =
+          result.verdict === 'В пределах порогов' &&
+          (result.stableSamples ?? 0) >= 3 &&
+          Date.now() - result.measuredAt < 2500;
+      }
       clearInterval(timer);
       if (reserved) this.analyser.releaseDiagnostic(input.uri);
       done();
@@ -263,6 +271,8 @@ export class InputDiagnostics {
         .then((probe) => {
           if (result.finished) return;
           result.tracks = probe.data;
+          if (limits)
+            result.eligible = probe.isSuccess && probe.data.length > 0;
           finish(
             probe.isSuccess
               ? 'Дорожки обнаружены'
@@ -320,6 +330,18 @@ export class InputDiagnostics {
     result.message = 'Проверка…';
     result.bps = r.bps;
     result.state = q.state;
+    result.stableSamples =
+      r.bps > 0 &&
+      r.pat &&
+      r.pmt &&
+      r.pcr &&
+      !r.scrambled &&
+      !r.missing?.length &&
+      r.pids.some((p) =>
+        ['audio', 'video'].includes((p as { type: string })?.type),
+      )
+        ? (result.stableSamples ?? 0) + 1
+        : 0;
     if (q.state === 'Пропуск диагностики' || r.limited)
       result.incomplete = true;
     const e = result.errors;

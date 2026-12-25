@@ -224,6 +224,73 @@ export class StreamsService {
       throw new ConflictException(command.engine.stats.status);
     return command.engine.stats.desiredRunning;
   }
+  async setAutomation(
+    number: number,
+    failover: boolean,
+    preferredUri?: string,
+  ) {
+    await this.db.mutations.run(async () => {
+      const stream = await this.findStream(number);
+      if (!stream) throw new NotFoundException('Канал не найден');
+      if (
+        preferredUri &&
+        !stream.inputs.some((i) => i.isActive && i.uri === preferredUri)
+      )
+        throw new ConflictException('Источник изменился или выключен');
+      stream.automation =
+        failover || preferredUri
+          ? {
+              failover,
+              paused: false,
+              ...(preferredUri ? { preferredUri } : {}),
+            }
+          : undefined;
+      await this.saveStream(stream);
+      this.eventService.eventPipe.emit('automationChanged', number);
+    });
+  }
+  async automaticSwitch(
+    number: number,
+    session: symbol,
+    uri: string,
+    reason: 'return' | 'quality',
+    checkedAt: number,
+    stillValid: () => boolean,
+  ) {
+    const command = await this.db.mutations.run(async () => {
+      const stream = await this.findStream(number);
+      const engine = this.findRunningStream(number);
+      const policy = stream?.automation;
+      const target = stream?.inputs.find((i) => i.uri === uri && i.isActive);
+      if (
+        this.closing ||
+        !stream?.isActive ||
+        !policy ||
+        policy.paused ||
+        !target ||
+        !engine ||
+        engine.session !== session ||
+        engine.stableFor < 120000 ||
+        (reason === 'return'
+          ? policy.preferredUri !== uri
+          : !policy.failover) ||
+        (target.isBroken && target.lastTimeCheck * 1000 >= checkedAt - 1000) ||
+        this.runningStreams.some(
+          (e) => e.stats.processAlive && e.uri === uri,
+        ) ||
+        stream.inputs.some(
+          (i) =>
+            i.scheduled &&
+            !i.scheduled.status &&
+            Math.abs(utcTime(i.scheduled.at) - Date.now()) < 120000,
+        ) ||
+        !stillValid()
+      )
+        return;
+      return { done: engine.tryInput(uri) };
+    });
+    return command?.done;
+  }
   public async findStream(streamNumber: number): Promise<Stream> {
     const number = normalizeStreamNumber(streamNumber);
     const streams = await this.findAllStreams();
@@ -303,7 +370,18 @@ export class StreamsService {
           ...(old?.streams ? { streams: old.streams } : {}),
         };
       });
-      return this.saveStream({ ...stream, inputs });
+      const automation = current.automation;
+      if (
+        automation?.preferredUri &&
+        !inputs?.some(
+          (i) => i.uri === automation.preferredUri && checkbox(i.isActive),
+        )
+      ) {
+        throw new BadRequestException(
+          'Сначала отключите возврат на удаляемый источник в «Инфо»',
+        );
+      }
+      return this.saveStream({ ...stream, inputs, automation });
     });
   }
   public async recordProbes(
@@ -429,6 +507,7 @@ export class StreamsService {
   }
   public async createStream(stream: Stream): Promise<boolean> {
     return this.db.mutations.run(async () => {
+      delete stream.automation;
       const prepared = this.prepareStream(stream);
       const streams = await this.findAllStreams();
       if (streams.some((row) => Number(row.number) === prepared.number)) {
@@ -550,7 +629,14 @@ export class StreamsService {
       if (index < 0) return false;
       inputs.unshift(inputs.splice(index, 1)[0]);
       inputs.forEach((input, i) => (input.priority = i + 1));
-      return this.saveStream({ ...current, number, inputs });
+      return this.saveStream({
+        ...current,
+        number,
+        inputs,
+        ...(current.automation
+          ? { automation: { ...current.automation, paused: true } }
+          : {}),
+      });
     });
   }
   async scheduleSwitch(
@@ -636,6 +722,7 @@ export class StreamsService {
             .sort((a, b) => a.priority - b.priority),
         ];
         stream.inputs.forEach((i, index) => (i.priority = index + 1));
+        if (stream.automation) stream.automation.paused = true;
         status = restart ? 'requested' : 'priority';
       }
       const finishedAt = new Date().toISOString();

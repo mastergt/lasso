@@ -64,35 +64,45 @@ export class MonitoringController {
       ]),
     );
     const { enabled, online, channels } = this.monitor.overview();
-    const rows = configured.map(({ number, name, isActive }) => {
-      const engine = processes.get(number);
-      const stats = engine?.stats;
-      const q =
-        enabled && online && stats?.processAlive
-          ? channels.get(number)
+    const rows = configured.map(
+      ({ number, name, isActive, automation, inputs }) => {
+        const engine = processes.get(number);
+        const stats = engine?.stats;
+        const q =
+          enabled && online && stats?.processAlive
+            ? channels.get(number)
+            : undefined;
+        const r = q?.current;
+        const http = engine?.httpOutputPath
+          ? this.streams.liveHttp(number)
           : undefined;
-      const r = q?.current;
-      const http = engine?.httpOutputPath
-        ? this.streams.liveHttp(number)
-        : undefined;
-      return {
-        number,
-        name,
-        group: condition(!!isActive, stats, q),
-        process: labels[stats?.state ?? 'stopped'],
-        alert: !!stats?.isAlerted,
-        input: stats?.inputNumber,
-        clients: http?.started ? http.clients : undefined,
-        source: q?.source,
-        state: q?.state,
-        measuredAt: q?.measuredAt,
-        bps: r?.bps,
-        cc: r?.cc,
-        tei: r?.tei,
-        pes: r?.pes,
-        pcr: r?.pcrErrors,
-      };
-    });
+        return {
+          number,
+          name,
+          group: condition(!!isActive, stats, q),
+          process: labels[stats?.state ?? 'stopped'],
+          alert: !!stats?.isAlerted,
+          input: stats?.inputNumber,
+          preferred: automation?.preferredUri
+            ? inputs.find((i) => i.uri === automation.preferredUri)?.priority
+            : undefined,
+          paused: automation?.paused || undefined,
+          onPreferred:
+            automation?.preferredUri && stats?.processAlive
+              ? engine.uri === automation.preferredUri
+              : undefined,
+          clients: http?.started ? http.clients : undefined,
+          source: q?.source,
+          state: q?.state,
+          measuredAt: q?.measuredAt,
+          bps: r?.bps,
+          cc: r?.cc,
+          tei: r?.tei,
+          pes: r?.pes,
+          pcr: r?.pcrErrors,
+        };
+      },
+    );
     return {
       enabled,
       online,

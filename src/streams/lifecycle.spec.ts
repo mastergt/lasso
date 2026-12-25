@@ -56,6 +56,36 @@ describe('FFmpeg lifecycle', () => {
     (spawn as jest.Mock).mockReset();
   });
 
+  it('trials a recovered input without changing saved priorities and respects concurrent stop', async () => {
+    const config = streamFixture();
+    config.inputs[1].isBroken = true;
+    const stream = engine(config);
+    await tick();
+    children[0].stdio[3].emit('data', 'frame=1\nprogress=continue\n');
+    const session = stream.session;
+    expect(await stream.tryInput(config.inputs[1].uri)).toBe(true);
+    expect(stream.session).not.toBe(session);
+    expect(stream.uri).toBe(config.inputs[1].uri);
+    expect(config.inputs[1].priority).toBe(2);
+    children[1].stdio[3].emit('data', 'frame=1\nprogress=continue\n');
+    const switching = stream.tryInput(config.inputs[0].uri);
+    await stream.stop();
+    expect(await switching).toBe(false);
+    expect(children).toHaveLength(2);
+  });
+  it('falls back to the working input when a recovered primary exits before progress', async () => {
+    const config = streamFixture();
+    config.inputs[0].isBroken = true;
+    const stream = engine(config);
+    await tick();
+    children[0].stdio[3].emit('data', 'frame=1\nprogress=continue\n');
+    config.inputs[0].isBroken = false;
+    expect(await stream.tryInput(config.inputs[0].uri)).toBe(true);
+    children[1].emit('close', 1);
+    await tick(1000);
+    expect(stream.uri).toBe(config.inputs[1].uri);
+    await stream.stop();
+  });
   it('cancels a pending output check and ignores its late success', async () => {
     let finish: (value: string) => void;
     const collect = jest.mocked(ProcessService.prototype.collect);

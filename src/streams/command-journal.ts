@@ -24,6 +24,8 @@ const actions = {
   apply: 'Сохранить и применить HTTP',
 };
 const sources = {
+  quality: 'Ухудшение качества',
+  return: 'Возврат на выбранный вход',
   streaming: 'HTTP-сервер',
   single: 'Вручную',
   bulk: 'Все потоки',
@@ -36,8 +38,8 @@ interface Entry {
   at: string;
   username: string;
   login?: string;
-  provider: JwtPayload['provider'];
-  role: JwtPayload['role'];
+  provider: JwtPayload['provider'] | 'system';
+  role: JwtPayload['role'] | 'system';
   number: number;
   name: string;
   action: Action;
@@ -109,6 +111,25 @@ export class CommandJournal {
       name: 'web-сервер стримминга',
       source: 'streaming',
       action: action as Action,
+      accepted,
+    });
+  }
+  async automatic(
+    number: number,
+    name: string,
+    priority: number,
+    source: 'return' | 'quality',
+    accepted: boolean,
+  ) {
+    await this.record({
+      at: new Date().toISOString(),
+      username: 'Lasso',
+      role: 'system',
+      provider: 'system',
+      number,
+      name: `${name.slice(0, 200)} → вход ${priority}`,
+      action: 'restart',
+      source,
       accepted,
     });
   }
