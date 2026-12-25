@@ -1,5 +1,26 @@
 $(document).ready(function () {
     const auto = $('#isAutostartStream');
+    const reserve = $('#reserveForm');
+    const reserveFields = ['interval', 'seconds', 'minKbps', 'maxCc', 'maxPes'];
+    const field = key => $('#reserve' + key[0].toUpperCase() + key.slice(1));
+    reserve.on('submit', event => {
+        event.preventDefault();
+        const enabled = field('enabled').prop('checked');
+        const raw = field('channels').val().trim();
+        const settings = { enabled, channels: raw ? raw.split(',').map(Number) : [] };
+        for (const key of reserveFields) settings[key] = Number(field(key).val());
+        if (enabled && !settings.channels.length) return field('status').text('Укажите номера каналов.');
+        if (enabled && !confirm('Проверки откроют дополнительные подключения к резервам. Лимиты поставщика позволяют это?')) return;
+        reserve.find('fieldset').prop('disabled', true);
+        field('status').text('Сохранение…');
+        $.ajax({
+            url: '/options/reserve-quality', type: 'PUT', contentType: 'application/json',
+            data: JSON.stringify(settings),
+            success: () => field('status').text(enabled ? 'Сохранено. Первый проход через 10 секунд.' : 'Проверки отключены.'),
+            error: xhr => field('status').text(xhr.responseJSON?.message || 'Не удалось сохранить расписание'),
+            complete: () => reserve.find('fieldset').prop('disabled', false)
+        });
+    });
     const logs = $('#isFfmpegLogParse');
     const probes = $('#isFfprobeCheck');
     const logInterval = $('#ffmpegLogInterval');
@@ -19,6 +40,13 @@ $(document).ready(function () {
         url: 'options/options',
         dataType: 'json',
         success(config) {
+            const plan = config.reserveQuality;
+            if (plan) {
+                field('enabled').prop('checked', plan.enabled);
+                field('channels').val(plan.channels.join(', '));
+                for (const key of reserveFields) field(key).val(plan[key]);
+            }
+            reserve.find('fieldset').prop('disabled', false);
             auto.prop('checked', config.isAutostartStream === true);
             logs.prop('checked', config.isFfmpegLogParse === true);
             probes.prop('checked', config.refreshStreams?.enabled === true);

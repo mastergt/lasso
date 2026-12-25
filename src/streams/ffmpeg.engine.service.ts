@@ -250,6 +250,11 @@ export class FfmpegEngineService {
       }
       if (this.config.httpEnabled)
         this.http?.checkPath(this.number, livePath(this.config));
+      try {
+        this.eventPipe.emit('beforeInputLaunch', input.uri);
+      } catch {
+        // Ошибка отмены фоновой диагностики не должна мешать запуску FFmpeg.
+      }
       const child = spawn(command, args, {
         shell: false,
         stdio: this.config.httpEnabled

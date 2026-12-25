@@ -21,6 +21,7 @@ import { ChannelQuality, MediaMonitor } from './media-monitor';
 import { Stream, StreamInput } from './stream.interface';
 import { normalizeStreamNumber } from './stream-number';
 import { StreamsService } from './streams.service';
+import { ReserveQuality } from '../options/options.interface';
 
 // A stale browser tab must never start a connection to a replacement source.
 const key = randomBytes(32);
@@ -33,6 +34,9 @@ export function diagnosticId(number: number, input: StreamInput) {
 const duration = 30000;
 const retention = 300000;
 type Result = {
+  automatic?: boolean;
+  verdict?: string;
+  meanKbps?: number;
   id: string;
   started: number;
   finished?: number;
@@ -60,6 +64,28 @@ type Job = {
   result: Result;
   finish: (message: string) => void;
 };
+
+export function evaluateReserve(r: Result, limits: ReserveQuality) {
+  if (r.incomplete || !r.samples || r.meanKbps === undefined)
+    return 'Недостаточно данных';
+  const issues: string[] = [];
+  if (!r.bps) issues.push('нет сигнала');
+  else if (r.meanKbps < limits.minKbps) issues.push('низкий битрейт');
+  if (r.errors.cc > limits.maxCc) issues.push('CC');
+  if (r.errors.pes > limits.maxPes) issues.push('PES');
+  if (r.errors.tei || r.errors.psi || r.errors.pcr || r.errors.syncBytes)
+    issues.push('ошибки транспорта');
+  if (
+    r.bps &&
+    r.state !== 'Норма' &&
+    r.state !== 'Ошибки MPEG-TS' &&
+    !issues.length
+  )
+    issues.push(r.state);
+  return issues.length
+    ? `Отклонения: ${issues.join(', ')}`
+    : 'В пределах порогов';
+}
 
 function mode(url: URL) {
   if (url.protocol === 'udp:') {
@@ -91,6 +117,16 @@ export class InputDiagnostics {
     events.eventPipe.on('streamDeleted', this.remove);
     events.eventPipe.on('configurationReplaced', this.clear);
     events.eventPipe.on('updateStream', this.changed);
+    events.eventPipe.on('beforeInputLaunch', this.preempt);
+  }
+  private preempt = (uri: string) => {
+    for (const job of this.jobs.values())
+      if (job.result.automatic && job.uri === uri)
+        job.finish('Вход выбран для вещания');
+  };
+  cancelAutomatic() {
+    for (const job of this.jobs.values())
+      if (job.result.automatic) job.finish('Проверка отменена');
   }
   private remove = (number: number) => {
     for (const [id, job] of this.jobs)
@@ -120,6 +156,7 @@ export class InputDiagnostics {
     this.events.eventPipe.off('streamDeleted', this.remove);
     this.events.eventPipe.off('configurationReplaced', this.clear);
     this.events.eventPipe.off('updateStream', this.changed);
+    this.events.eventPipe.off('beforeInputLaunch', this.preempt);
     this.clear();
   }
   list(number: number) {
@@ -133,7 +170,7 @@ export class InputDiagnostics {
       throw new NotFoundException('Проверка не найдена');
     job.finish('Остановлено вручную');
   }
-  start(stream: Stream, id: string) {
+  start(stream: Stream, id: string, limits?: ReserveQuality) {
     if (this.closing) throw new ServiceUnavailableException();
     const number = stream.number;
     const input = stream.inputs?.find(
@@ -152,6 +189,7 @@ export class InputDiagnostics {
       throw new ConflictException('Уже выполняются две проверки');
     const url = new URL(input.uri);
     const result: Result = {
+      automatic: !!limits,
       id,
       mode: mode(url),
       started: Date.now(),
@@ -162,15 +200,26 @@ export class InputDiagnostics {
       errors: { cc: 0, tei: 0, pes: 0, psi: 0, pcr: 0, syncBytes: 0 },
     };
     const controller = new AbortController();
+    const seconds = limits?.seconds ?? duration / 1000;
+    let done: () => void;
+    const completed = new Promise<void>((resolve) => {
+      done = resolve;
+    });
+    let reserved = false;
     let tap: ReturnType<MediaMonitor['open']>;
     const finish = (message: string) => {
       if (result.finished) return;
       result.finished = Date.now();
       result.message = message;
+      if (limits && message === 'Проверка завершена')
+        result.verdict = evaluateReserve(result, limits);
       clearInterval(timer);
+      if (reserved) this.analyser.releaseDiagnostic(input.uri);
+      done();
       controller.abort();
       tap?.close();
-      job.expiry = setTimeout(() => this.jobs.delete(id), retention).unref();
+      const ttl = limits ? 86400000 : retention;
+      job.expiry = setTimeout(() => this.jobs.delete(id), ttl).unref();
     };
     if (result.mode !== 'HLS · FFprobe') {
       if (!this.media.overview().online)
@@ -184,6 +233,15 @@ export class InputDiagnostics {
         throw new ServiceUnavailableException(
           'Проверка недоступна. Для multicast требуется mediaMulticast=true.',
         );
+      if (limits) {
+        reserved = this.analyser.reserveDiagnostic(input.uri, () =>
+          finish('Прервано для плановой проверки FFprobe'),
+        );
+        if (!reserved) {
+          tap.close();
+          throw new ConflictException('Адрес проверяется FFprobe');
+        }
+      }
     }
     this.discard(id);
     const job: Job = { number, uri: input.uri, result, finish };
@@ -193,8 +251,10 @@ export class InputDiagnostics {
         return finish('Не удалось подключиться к группе');
       if (tap && !this.media.overview().online)
         return finish('Анализатор недоступен');
-      if (Date.now() - result.started >= duration)
-        finish(result.samples ? 'Проверка завершена' : 'Нет замеров за 30 с');
+      if (Date.now() - result.started >= seconds * 1000)
+        finish(
+          result.samples ? 'Проверка завершена' : `Нет замеров за ${seconds} с`,
+        );
     }, 500);
     timer.unref();
     if (!tap) {
@@ -213,6 +273,7 @@ export class InputDiagnostics {
     } else if (url.protocol !== 'udp:') {
       this.receive(url, tap, controller.signal, finish);
     }
+    return completed;
   }
   private receive(
     url: URL,
@@ -251,6 +312,9 @@ export class InputDiagnostics {
       result.message = 'Анализатор недоступен';
       return;
     }
+    result.meanKbps =
+      ((result.meanKbps ?? 0) * result.samples + r.bps / 1000) /
+      (result.samples + 1);
     result.samples++;
     result.measuredAt = q.measuredAt;
     result.message = 'Проверка…';

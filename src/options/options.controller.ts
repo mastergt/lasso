@@ -10,7 +10,11 @@ import {
 import { LoggerService } from '../logger/logger.service';
 import { AuthGuard } from '../auth/auth.guard';
 import { OptionsService } from './options.service';
-import { RefreshStreams, validInterval } from './options.interface';
+import {
+  RefreshStreams,
+  validInterval,
+  ReserveQuality,
+} from './options.interface';
 
 @Controller('options')
 export class OptionsController {
@@ -59,6 +63,11 @@ export class OptionsController {
   @Get('inputrefresh')
   async getInputIntervalSettings(): Promise<RefreshStreams> {
     return await this.service.getCheckInputSettings();
+  }
+  @Put('reserve-quality')
+  async reserveQuality(@Body() settings: ReserveQuality) {
+    await this.service.setReserveQuality(settings);
+    return { saved: true };
   }
   @Put('inputrefresh')
   async updateInputIntervalSettings(@Body() data: RefreshStreams) {

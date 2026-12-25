@@ -19,6 +19,9 @@ export class ProbeQueue {
   private readonly tasks = new Map<string, Task>();
   private readonly pending: Task[] = [];
   private active = 0;
+  has(uri: string) {
+    return this.tasks.has(uri);
+  }
 
   get metrics() {
     return {

@@ -66,6 +66,34 @@
         </div>
     </div>
     </div></section>
+    <section class="card mt-4">
+        <div class="card-header">Качество резервных входов</div>
+        <form class="card-body" id="reserveForm">
+            <fieldset disabled>
+                <div class="form-check form-switch">
+                    <input type="checkbox" class="form-check-input" id="reserveEnabled">
+                    <label class="form-check-label" for="reserveEnabled">Проверять резервы по расписанию</label>
+                </div>
+                <p class="form-text">Только для работающих каналов. Проверки идут по одной, открывают дополнительные подключения и не переключают эфир. Убедитесь, что поставщик разрешает такие подключения.</p>
+                <div class="row g-3">
+                    <div class="col-md-6"><label for="reserveChannels">Номера каналов через запятую</label>
+                        <input class="form-control" id="reserveChannels" placeholder="1, 5, 12" pattern="[0-9 ,]+"></div>
+                    <div class="col-md-3"><label for="reserveInterval">Пауза между проходами, мин</label>
+                        <input type="number" class="form-control" id="reserveInterval" min="1" max="1440" required value="15"></div>
+                    <div class="col-md-3"><label for="reserveSeconds">Проверка входа, с</label>
+                        <input type="number" class="form-control" id="reserveSeconds" min="5" max="30" required value="10"></div>
+                    <div class="col-md-4"><label for="reserveMinKbps">Мин. средний битрейт, Кбит/с</label>
+                        <input type="number" class="form-control" id="reserveMinKbps" min="0" max="1000000" required value="0"></div>
+                    <div class="col-md-4"><label for="reserveMaxCc">Максимум CC за проверку</label>
+                        <input type="number" class="form-control" id="reserveMaxCc" min="0" max="1000000" required value="0"></div>
+                    <div class="col-md-4"><label for="reserveMaxPes">Максимум PES за проверку</label>
+                        <input type="number" class="form-control" id="reserveMaxPes" min="0" max="1000000" required value="0"></div>
+                </div>
+                <p class="form-text my-3">Пороги применяются к MPEG-TS. Для HLS проверяется наличие дорожек через FFprobe. Результаты — в разделе «Инфо» → «Диагностика входов».</p>
+                <div class="toolbar"><button class="btn btn-primary" type="submit">Сохранить расписание</button><span id="reserveStatus" role="status"></span></div>
+            </fieldset>
+        </form>
+    </section>
 </main>
 <script src='/js/jquery-3.7.1.min.js'></script>
 <script src='/js/options.js'></script>

@@ -19,13 +19,64 @@ describe('isolated input checks', () => {
     jest.clearAllMocks();
     checks = new InputDiagnostics(
       { open, overview: () => ({ online: true }) } as unknown as MediaMonitor,
-      { inspectUri } as unknown as AnalyserService,
+      {
+        inspectUri,
+        reserveDiagnostic: () => true,
+        releaseDiagnostic: jest.fn(),
+      } as unknown as AnalyserService,
       events,
     );
   });
   afterEach(() => {
     checks.onModuleDestroy();
     jest.useRealTimers();
+  });
+  const plan = {
+    enabled: true,
+    channels: [1],
+    interval: 1,
+    seconds: 5,
+    minKbps: 1000,
+    maxCc: 2,
+    maxPes: 0,
+  };
+  it('applies thresholds to automatic samples without changing the source', async () => {
+    const before = structuredClone(stream);
+    const done = checks.start(stream, udp, plan);
+    const receive = (
+      open.mock.calls[0] as unknown as [
+        number,
+        string,
+        (q: ChannelQuality) => void,
+      ]
+    )[2];
+    const current = {
+      cc: 2,
+      tei: 0,
+      pes: 0,
+      psi: 0,
+      pcrErrors: 0,
+      syncBytes: 0,
+      bps: 900000,
+      pids: [],
+    };
+    receive({ state: 'Ошибки MPEG-TS', current } as ChannelQuality);
+    receive({ state: 'Ошибки MPEG-TS', current } as ChannelQuality);
+    jest.advanceTimersByTime(5000);
+    await done;
+    expect(checks.list(1)[0]).toMatchObject({
+      automatic: true,
+      meanKbps: 900,
+      verdict: 'Отклонения: низкий битрейт, CC',
+    });
+    expect(stream).toEqual(before);
+  });
+  it('preempts the scheduled connection when FFmpeg needs the source', async () => {
+    const done = checks.start(stream, udp, plan);
+    events.eventPipe.emit('beforeInputLaunch', stream.inputs[0].uri);
+    await done;
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(checks.list(1)[0].message).toContain('вещания');
   });
   it('collects independent input errors, closes and expires samples', () => {
     checks.start(stream, udp);

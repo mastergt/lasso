@@ -20,13 +20,22 @@
         ((r.finished || r.measuredAt || r.started) - r.started) / 1000,
       );
       const title = row.querySelector('span');
-      title.textContent = `${r.mode} · ${r.message} · ${new Date(r.started).toLocaleTimeString('ru-RU')} (${seconds} с)`;
+      title.textContent = `${r.automatic ? 'По расписанию' : 'Вручную'} · ${r.mode} · ${r.message} · ${new Date(r.started).toLocaleString('ru-RU')} (${seconds} с)`;
       const e = r.errors;
       const line = row.querySelector('div');
       const last = r.samples
         ? `Последний замер: ${r.state} · ${(r.bps / 1e6).toFixed(2)} Мбит/с`
         : '';
-      line.textContent = [last, ...r.tracks].filter(Boolean).join(' · ');
+      line.textContent = [
+        r.verdict,
+        last,
+        r.automatic && r.samples
+          ? `Среднее: ${Math.round(r.meanKbps)} Кбит/с`
+          : '',
+        ...r.tracks,
+      ]
+        .filter(Boolean)
+        .join(' · ');
       const summary = row.querySelector('small');
       summary.textContent = r.samples
         ? `Замеров: ${r.samples} · Всего ошибок: CC ${e.cc} · TEI ${e.tei} · PES ${e.pes} · PSI ${e.psi} · PCR > 100 мс: ${e.pcr} · Потеря синхронизации: ${e.syncBytes} Б`

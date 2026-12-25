@@ -114,6 +114,10 @@ export class StreamsService {
       });
       this.eventService.eventPipe.emit('configurationReplaced', data.streams);
       this.eventService.eventPipe.emit(
+        'reserveQuality',
+        data.settings.reserveQuality,
+      );
+      this.eventService.eventPipe.emit(
         'inputCheckFfprobe',
         data.settings.refreshStreams,
       );

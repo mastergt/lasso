@@ -2,7 +2,12 @@ import { BadRequestException, Injectable } from '@nestjs/common';
 import { LoggerService } from '../logger/logger.service';
 import { DbService } from '../db/db.service';
 
-import { RefreshStreams, validInterval } from './options.interface';
+import {
+  RefreshStreams,
+  validInterval,
+  ReserveQuality,
+  validReserveQuality,
+} from './options.interface';
 import { EventsService } from '../events/events.service';
 
 @Injectable()
@@ -68,6 +73,33 @@ export class OptionsService {
     await this.db.mutations.run(async () => {
       await this.db.storage.push('/settings/refreshStreams', data);
       this.eventService.eventPipe.emit('inputCheckFfprobe', data);
+    });
+  }
+  async setReserveQuality(value: ReserveQuality) {
+    if (!validReserveQuality(value))
+      throw new BadRequestException(
+        'Проверьте номера каналов, интервал и пороги качества',
+      );
+    const { enabled, channels, interval, seconds, minKbps, maxCc, maxPes } =
+      value;
+    const settings = {
+      enabled,
+      channels,
+      interval,
+      seconds,
+      minKbps,
+      maxCc,
+      maxPes,
+    };
+    await this.db.mutations.run(async () => {
+      if (enabled) {
+        const streams = await this.db.storage.getData('/streams');
+        const known = new Set(streams.map((s) => s.number));
+        if (channels.some((n) => !known.has(n)))
+          throw new BadRequestException('Указан несуществующий канал');
+      }
+      await this.db.storage.push('/settings/reserveQuality', settings);
+      this.eventService.eventPipe.emit('reserveQuality', settings);
     });
   }
   private async getAllSettings() {

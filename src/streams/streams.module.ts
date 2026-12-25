@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { MediaMonitor, QualityController } from './media-monitor';
 import { QualityHistory } from './quality-history';
 import { MonitoringController } from './monitoring.controller';
+import { ReserveScheduler } from './reserve-scheduler';
 import {
   InputDiagnostics,
   InputDiagnosticsController,
@@ -19,6 +20,7 @@ import { CommandJournal, JournalController } from './command-journal';
 @Module({
   imports: [ProfilesModule, OptionsModule],
   providers: [
+    ReserveScheduler,
     InputDiagnostics,
     QualityHistory,
     MediaMonitor,

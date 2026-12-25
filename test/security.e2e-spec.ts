@@ -225,6 +225,7 @@ describe('HTTP and WebSocket security with real AuthModule/JWT', () => {
     ['put', '/options/isffmpeglogparse'],
     ['put', '/options/ffmpeglogparseinterval'],
     ['put', '/options/inputrefresh'],
+    ['put', '/options/reserve-quality'],
     ['post', '/all/stream/start'],
     ['post', '/all/stream/stop'],
     ['post', '/upload/config'],
@@ -451,6 +452,12 @@ describe('HTTP and WebSocket security with real AuthModule/JWT', () => {
       expect(logs.text).not.toContain('data-check-input');
       await get('/streams/1/input-quality').expect(200, []);
       await post('/streams/1/input-quality').expect(403);
+      await request(server)
+        .put('/options/reserve-quality')
+        .set('Cookie', cookie)
+        .set('X-CSRF-Token', csrf)
+        .send({ enabled: true })
+        .expect(403);
       await get('/streams/1/quality').expect(200);
       await get('/monitoring').expect(200);
       const live = await get('/monitoring/live').expect(200);

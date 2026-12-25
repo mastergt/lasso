@@ -26,6 +26,15 @@ export class AnalyserService {
     this.checkUri(uri, signal),
   );
   private closing = false;
+  private readonly diagnosticUris = new Map<string, () => void>();
+  reserveDiagnostic(uri: string, cancel: () => void) {
+    if (this.probes.has(uri) || this.diagnosticUris.has(uri)) return false;
+    this.diagnosticUris.set(uri, cancel);
+    return true;
+  }
+  releaseDiagnostic(uri: string) {
+    this.diagnosticUris.delete(uri);
+  }
   get metrics() {
     const since = Math.floor(Date.now() / 1000) - 60;
     const restartsLastMinute = this.streamStats.reduce(
@@ -167,6 +176,7 @@ export class AnalyserService {
         if (!input.isActive || results.has(input.uri)) continue;
         const online = this.service.findRunningStream(stream.number);
         if (online?.stats.processAlive && input.uri === online.uri) continue;
+        this.diagnosticUris.get(input.uri)?.();
         const result = await this.probes.check(input.uri, check.signal);
         if (check.signal.aborted) return;
         if (['system', 'cancelled', 'invalid'].includes(result.reason))

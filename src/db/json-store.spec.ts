@@ -27,6 +27,45 @@ const config = () => ({
 const policy = new MediaPolicy();
 
 describe('isolated JSON storage', () => {
+  it('only publishes validated reserve settings for existing channels', async () => {
+    await writeFile(file, bytes(config()));
+    await store.initialize();
+    const events = { eventPipe: new EventEmitter() };
+    const applied = jest.fn();
+    events.eventPipe.on('reserveQuality', applied);
+    const options = new OptionsService(
+      loggerStub(),
+      { storage: store, mutations: new MutationQueue() } as DbService,
+      events,
+    );
+    const plan = {
+      enabled: true,
+      channels: [1],
+      interval: 15,
+      seconds: 10,
+      minKbps: 1000,
+      maxCc: 1,
+      maxPes: 0,
+    };
+    await expect(
+      options.setReserveQuality({ ...plan, channels: [4] }),
+    ).rejects.toThrow('несуществующий');
+    await expect(
+      options.setReserveQuality({ ...plan, interval: 0 }),
+    ).rejects.toThrow('пороги');
+    expect(applied).not.toHaveBeenCalled();
+    await options.setReserveQuality(plan);
+    expect(applied).toHaveBeenCalledWith(plan);
+    await expect(
+      store.replace(
+        bytes({
+          ...config(),
+          settings: { reserveQuality: { ...plan, maxCc: -1 } },
+        }),
+      ),
+    ).rejects.toThrow('резервов');
+    expect(await store.getData('/settings/reserveQuality')).toEqual(plan);
+  });
   it('imports HTTP-only channels and rejects invalid server settings before publication', async () => {
     await store.initialize();
     const snapshot = {

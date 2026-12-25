@@ -1,7 +1,11 @@
 import { BadRequestException, PayloadTooLargeException } from '@nestjs/common';
 import { isPasswordHash } from '../auth/password';
 import { roles, User } from '../auth/auth.interface';
-import { Settings, validInterval } from '../options/options.interface';
+import {
+  Settings,
+  validInterval,
+  validReserveQuality,
+} from '../options/options.interface';
 import { Profile } from '../profiles/profiles.interface';
 import { MediaPolicy } from '../streams/media-policy';
 import { validateHttp, validatePaths } from '../streams/http-settings';
@@ -74,6 +78,11 @@ export function readConfiguration(
     'profiles, streams, users, settings',
   );
   const { settings } = data;
+  if (settings.reserveQuality !== undefined)
+    requireValid(
+      validReserveQuality(settings.reserveQuality),
+      'контроль качества резервов',
+    );
   if (settings.httpServer !== undefined) validateHttp(settings.httpServer);
   for (const flag of [settings.isAutostartStream, settings.isFfmpegLogParse]) {
     requireValid(

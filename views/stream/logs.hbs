@@ -113,7 +113,7 @@
                 <section class="card mt-3" id="inputChecks" data-channel="{{number}}">
                     <div class="card-header">Диагностика входов до FFmpeg</div>
                     <div class="card-body">
-                        <p class="text-muted">Отдельное подключение до 30 секунд. HTTP MPEG-TS и UDP multicast проверяет Rust, для HLS (.m3u8) FFprobe определяет дорожки. Результаты видны 5 минут и не влияют на выбор источника.</p>
+                        <p class="text-muted">Отдельное подключение до 30 секунд. HTTP MPEG-TS и UDP multicast проверяет Rust, для HLS (.m3u8) FFprobe определяет дорожки. Последняя проверка видна до 5 минут для ручного запуска и до суток для планового. Результаты не влияют на выбор источника.</p>
                         <div id="inputNotice" role="alert" class="alert alert-warning" hidden></div>
                         {{#each inputs}}
                         <div data-input-result="{{this.diagnosticId}}" class="mb-2" hidden>
