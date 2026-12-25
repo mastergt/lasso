@@ -7,6 +7,8 @@
         <h1 class="h2">Профиль пользователя: {{username}}</h1>
 
     </div>
+    <p>Роль: <b>{{role}}</b></p>
+    {{#if hasPassword}}
     <div class="container">
         {{#if this.error}}
         <div class="row">
@@ -60,5 +62,6 @@
         </div>
     </div>
 
+    {{/if}}
 </main>
 {{> footer}}

@@ -4,11 +4,11 @@ import { WebService } from './web.service';
 import { StreamsModule } from 'src/streams/streams.module';
 
 @Module({
-    imports: [
-        // PassportModule.register({ defaultStrategy: 'jwt' }),
-        StreamsModule
-    ],
-    controllers: [WebController],
-    providers: [WebService]
+  imports: [
+    // PassportModule.register({ defaultStrategy: 'jwt' }),
+    StreamsModule,
+  ],
+  controllers: [WebController],
+  providers: [WebService],
 })
-export class WebModule { }
+export class WebModule {}

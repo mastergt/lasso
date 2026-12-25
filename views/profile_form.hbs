@@ -14,6 +14,7 @@
                 <form action="/profiles/create" method="POST" class="d-inline">
                     {{else}}
                     <form action="/profiles/edit" method="POST" class="d-inline">
+                        <p class="alert alert-info">Для применения изменений перезапустите каждый работающий поток с этим профилем: «Инфо» → «Рестарт потока».</p>
                         {{/if}}
 
                         <div class="mb-3">

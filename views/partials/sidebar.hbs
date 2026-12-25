@@ -10,17 +10,23 @@
                             Видео потоки
                         </a>
                     </li>
+                    {{#if isAdmin}}
                     <li class="nav-item">
                         <a class="nav-link" href="/profiles">
                             <span data-feather="file"></span>
                             профили ffmpeg
                         </a>
                     </li>
+                    {{/if}}
                     <li class="nav-item">
                         <a class="nav-link" href="/stats">
                             <span data-feather="file"></span>
-                            Статистика GPU
+                            Состояние и GPU
                         </a>
+                    </li>
+                    {{#if isAdmin}}
+                    <li class="nav-item">
+                        <a class="nav-link" href="/journal">Журнал действий</a>
                     </li>
                     <li class="nav-item">
                         <a class="nav-link" href="/options">
@@ -28,6 +34,7 @@
                             опции приложения
                         </a>
                     </li>
+                    {{/if}}
                 </ul>
             </div>
         </nav>

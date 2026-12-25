@@ -1,69 +1,50 @@
-import { configure, Log4js } from 'log4js';
-import { ConfigService } from '../config/config.service';
+import { Injectable, OnApplicationShutdown } from '@nestjs/common';
+import { mkdirSync } from 'fs';
 import { join } from 'path';
-import { Injectable } from '@nestjs/common';
+import { configure, shutdown } from 'log4js';
+import { ConfigService } from '../config/config.service';
+
+function positive(value: string, fallback: number) {
+  const parsed = Number(value);
+  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : fallback;
+}
+
+export function loggingSettings(config: ConfigService) {
+  const directory = config.get('logpathdir') || config.get('logpath') || 'log';
+  const stdout = /^(true|1|yes|on)$/i.test(
+    (config.get('isLogOut') ?? config.get('logconsole') ?? '').trim(),
+  );
+  const file = (name: string) => ({
+    type: 'file',
+    filename: join(directory, name),
+    maxLogSize: positive(config.get('logsize'), 10) * 1024 * 1024,
+    backups: positive(config.get('logbackups'), 3),
+  });
+  return {
+    directory,
+    appenders: {
+      app: file('app.log'),
+      errorFile: file('errors.log'),
+      errors: { type: 'logLevelFilter', level: 'ERROR', appender: 'errorFile' },
+      console: { type: 'stdout' },
+    },
+    categories: {
+      default: {
+        appenders: stdout ? ['app', 'errors', 'console'] : ['app', 'errors'],
+        level: config.get('loglevel') || 'info',
+      },
+    },
+  };
+}
 
 @Injectable()
-export class LoggerConfig {
-    public logConfig: Log4js;
-    constructor(protected readonly config: ConfigService) {
-        let path = config.get(`logpath`) || join(__dirname + '../../../log');
-        let level = config.get(`loglevel`) || 'trace';
-        let logConsole = config.get(`logconsole`);
-        let logsizeRaw = config.get('logsize');
-        let logsize = 10485760 // default value
-        if (!isNaN(Number(logsizeRaw))) {
-            logsize = Number(logsizeRaw) * 1000000;
-        }
-        let backupsCount = config.get('logbackups') || 3;
-        let loggerConfig = {
-            appenders: {
-
-                log: {
-                    type: "file",
-                    maxLogSize: logsize,
-                    numBackups: backupsCount,
-                    filename: `${path}/app.log`,
-                    layout: {
-                        type: 'colored'
-                    }
-                },
-                logErrorFile: {
-                    type: "file",
-                    filename: `${path}/errors.log`,
-                    maxLogSize: logsize,
-                    numBackups: backupsCount,
-                    layout: {
-                        type: 'colored'
-                    }
-                },
-                logErrors: {
-                    type: "logLevelFilter",
-                    level: "ERROR",
-                    appender: "logErrorFile"
-                },
-                // Appender логгирования в консоль
-                console: {
-                    type: "stdout",
-                }
-            },
-            categories: {
-                default: {
-                    appenders: [
-                        "log",
-                        "logErrors",
-                    ],
-                    level: level
-                },
-
-            }
-        }
-        if (Number(logConsole) == 1) {
-            loggerConfig.categories.default.appenders.push("console")
-            console.log(`logging to stdout!`)
-        } else {
-            console.warn(`NO logging to stdout!`)
-        }
-        this.logConfig = configure(loggerConfig)
-    }
+export class LoggerConfig implements OnApplicationShutdown {
+  constructor(config: ConfigService) {
+    const { directory, ...settings } = loggingSettings(config);
+    mkdirSync(directory, { recursive: true });
+    configure(settings);
+  }
+  onApplicationShutdown() {
+    return new Promise<void>((resolve) => shutdown(() => resolve()));
+  }
 }

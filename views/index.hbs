@@ -3,14 +3,29 @@
 {{> sidebar}}
 <main class="col-md-9 ms-sm-auto col-lg-10 px-md-4">
     <div
-        class="d-flex justify-content-between flex-wrap flex-md-nowrap align-items-center pt-3 pb-2 mb-3 border-bottom">
+        class="row d-flex justify-content-between flex-wrap flex-md-nowrap align-items-center pt-3 pb-2 mb-3 border-bottom">
         <h1 class="h2">Потоки:</h1>
 
     </div>
-    <form action="/streams/create" method="GET">
-        <input type="hidden" name="number" value="{{this.number}}">
-        <button class="btn btn-success">Добавить поток</button>
-    </form>
+    <div class="row">
+        {{#if isAdmin}}
+        <div class="col-2">
+            <form action="/streams/create" method="GET">
+                <input type="hidden" name="number" value="{{this.number}}">
+                <button class="btn btn-success">Добавить поток</button>
+            </form>
+        </div>
+        {{/if}}
+        {{#if canOperate}}
+        <div class="col-4">
+            <button class="btn btn-success" id="allStartBtn">Запустить все</button>
+            <button class="btn btn-danger" id="allStopBtn">Остановить все</button>
+            <img id="isProcessing" src="/img/lg.gif" style="display: none;" alt="" width="240" height="120">
+        </div>
+        {{/if}}
+
+    </div>
+
     <div class="row">
         <div class="table-responsive">
             <table class="table table-bordered table-striped" id="mainTable">
@@ -27,10 +42,12 @@
                         <th id="thFfProfileId" scope="col">ffmpeg профиль</th>
                         <th id="thIsRunId" scope="col">ffmpeg</th>
                         <th id="thIsActId" scope="col">активность</th>
+                        {{#if canOperate}}<th scope="col"></th>{{/if}}
+                        <th scope="col"></th>
+                        {{#if isAdmin}}
                         <th scope="col"></th>
                         <th scope="col"></th>
-                        <th scope="col"></th>
-                        <th scope="col"></th>
+                        {{/if}}
                     </tr>
                 </thead>
                 <tbody>
@@ -38,39 +55,43 @@
                     <tr>
                         <th scope="row">{{this.number}}</th>
                         <td>{{this.name}}</td>
-                        <td>{{this.ffmpeg.lastStartTimePretty}}</td>
-                        <td>{{this.ffmpeg.lastWorkTimePretty}}</td>
-                        <td>{{this.ffmpeg.input}}</td>
-                        <td>{{this.ffmpeg.restartCount}}</td>
-                        {{#if this.ffmpeg.isAlerted}}
+                        <td>{{this.ffmpegStats.lastStartTimePretty}}</td>
+                        <td>{{this.ffmpegStats.lastWorkTimePretty}}</td>
+                        <td>{{#if this.ffmpegStats.inputNumber}}{{this.ffmpegStats.inputNumber}}{{else}}—{{/if}}</td>
+                        <td>{{this.ffmpegStats.restartCount}}</td>
+                        {{#if this.ffmpegStats.isAlerted}}
                         <td class="table-warning">Тревога</td>
                         {{else}}
                         <td class="table-success">нет</td>
                         {{/if}}
-                        <td>{{this.ffmpeg.pid}}</td>
+                        <td>{{this.ffmpegStats.pid}}</td>
                         <td>{{this.ffmpegProfile}}</td>
 
-                        {{#if this.ffmpeg.isRunning}}
-                        <td class="table-success">работает</td>
+                        {{#if this.ffmpegStats.isRunning}}
+                        <td class="table-success">{{this.ffmpegStats.status}}</td>
                         {{else}}
-                        <td class="table-danger">не работает</td>
+                        <td class="table-danger">{{this.ffmpegStats.status}}</td>
                         {{/if}}
                         {{#if this.isActive}}
                         <td class="table-success">Активен</td>
+                        {{#if @root.canOperate}}
                         <td>
                             <form action="/streams/stop" method="POST">
                                 <input type="hidden" name="number" value="{{this.number}}">
                                 <button class="btn btn-danger">стоп</button>
                             </form>
                         </td>
+                        {{/if}}
                         {{else}}
                         <td class="table-secondary">Не активен</td>
+                        {{#if @root.canOperate}}
                         <td>
                             <form action="/streams/start" method="POST">
                                 <input type="hidden" name="number" value="{{this.number}}">
                                 <button class="btn btn-success">старт</button>
                             </form>
                         </td>
+                        {{/if}}
                         {{/if}}
                         <td>
                             <form action="/streams/logs" method="GET">
@@ -79,6 +100,7 @@
                                 <button type="submit" class="btn btn-secondary">Инфо</button>
                             </form>
                         </td>
+                        {{#if @root.isAdmin}}
                         <td>
                             <form action="/streams/edit">
                                 <input type="hidden" name="number" value="{{number}}">
@@ -92,6 +114,7 @@
                                 <button type="submit" class="btn btn-dark">Удалить</button>
                             </form>
                         </td>
+                        {{/if}}
 
                     </tr>
                     {{/each}}

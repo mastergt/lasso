@@ -1,303 +1,678 @@
-import { forwardRef, Inject, Injectable } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+  Optional,
+} from '@nestjs/common';
 import { LoggerService } from '../logger/logger.service';
 import { DbService } from '../db/db.service';
-import { OptionsService } from '../options/options.service';
-import { FfmpegEngineService } from './ffmpeg.engine.service'
-import { Stream, Ffmpeg, FrontStream, StreamInput, StreamOptions } from './stream.interface';
-import * as moment from 'moment';
+import { FfmpegEngineService } from './ffmpeg.engine.service';
+import {
+  FfprobeResult,
+  Stream,
+  StreamOptions,
+  SwitchTask,
+} from './stream.interface';
+import { checkbox } from '../db/configuration';
+import { utcTime } from './switch-time';
+import { setTimeout as delay } from 'timers/promises';
 import { Profile } from '../profiles/profiles.interface';
-import { AnalyserService } from './analyser.service';
+import { EventsService } from '../events/events.service';
+import { normalizeStreamNumber } from './stream-number';
+import { MediaPolicy } from './media-policy';
 
-// import delay from 'delay';
-
-/**
- * Задача сервиса - читать конфиг, запускать стримы и контролировать их работу.
- * также тут будем подгружать опции приложения. ВАЖНО!
- * При изменении опций они не изменятся в самих стримах!
- * Для этого нужно будет из раздела options инициировать процесс обновления опций.
- */
 @Injectable()
 export class StreamsService {
-    private readonly prefix = '[StreamsService]'
-    private streamOptions: StreamOptions = {
-        isFfmpegLogParse: false,
-        ffmpegLogParseInterval: 100
-    }
-    private runningStreams: FfmpegEngineService[] = [];
-    constructor(
-        private readonly logger: LoggerService,
-        private readonly db: DbService,
-        private readonly options: OptionsService,
-        @Inject(forwardRef(() => AnalyserService))
-        private readonly analyser: AnalyserService,
+  private readonly prefix = '[StreamsService]';
+  private streamOptions: StreamOptions = {
+    isFfmpegLogParse: false,
+    ffmpegLogParseInterval: 100,
+  };
+  private runningStreams: FfmpegEngineService[] = [];
+  private readonly outputs = new Set<string>();
+  private closing = false;
+  private revision = 0;
+  private initialized = false;
+  get isReady() {
+    return this.initialized && !this.closing;
+  }
+  private readonly startup = new AbortController();
+  constructor(
+    private readonly logger: LoggerService,
+    private readonly db: DbService,
+    private readonly eventService: EventsService,
+    @Optional() private readonly mediaPolicy: MediaPolicy = new MediaPolicy(),
+  ) {
+    this.db.isDbReady.once('yes', this.ready);
+    this.eventService.eventPipe.on('configUpd', this.configure);
+    this.eventService.eventPipe.on('brokenStreamInput', this.broken);
+    this.eventService.eventPipe.on('cycleRestart', this.cycle);
+  }
 
+  private readonly cycle = ({ stream }: { stream: number }) => {
+    this.findRunningStream(stream)?.onCycle();
+  };
+
+  private readonly configure = (data: Partial<StreamOptions>) => {
+    Object.assign(this.streamOptions, data);
+  };
+
+  private readonly broken = ({
+    number,
+    uri,
+  }: {
+    number: number;
+    uri: string;
+  }) => {
+    void this.db.mutations
+      .run(async () => {
+        const stream = structuredClone(await this.findStream(number));
+        if (this.closing || !stream) return;
+        const input = stream.inputs.find((i) => i.uri === uri);
+        if (input) {
+          input.isBroken = true;
+          await this.saveStream(stream);
+        }
+      })
+      .catch((error) => this.logger.error(error, this.prefix));
+  };
+
+  private readonly ready = () => {
+    const revision = this.revision;
+    this.db.storage
+      .getData('/settings')
+      .then((data) => {
+        if (revision !== this.revision) return;
+        if (typeof data?.isFfmpegLogParse === 'boolean') {
+          this.streamOptions.isFfmpegLogParse = data.isFfmpegLogParse;
+          const interval = Number(data.ffmpegLogParseInterval);
+          if (interval > 0)
+            this.streamOptions.ffmpegLogParseInterval = interval;
+        }
+        if (!this.closing) return this.starter();
+      })
+      .catch((error) => this.logger.error(error, this.prefix));
+  };
+
+  async importConfiguration(bytes: Buffer) {
+    await this.db.mutations.run(async () => {
+      if (this.closing || this.runningStreams.length) {
+        throw new ConflictException('Остановите все потоки перед импортом');
+      }
+      const data = await this.db.storage.replace(bytes);
+      this.revision++;
+      this.configure({
+        isFfmpegLogParse: data.settings.isFfmpegLogParse ?? false,
+        ffmpegLogParseInterval: data.settings.ffmpegLogParseInterval ?? 100,
+      });
+      this.eventService.eventPipe.emit('configurationReplaced', data.streams);
+      this.eventService.eventPipe.emit(
+        'inputCheckFfprobe',
+        data.settings.refreshStreams,
+      );
+    });
+    this.initialized = false;
+    void this.starter().catch((error) => this.logger.error(error, this.prefix));
+  }
+
+  async onModuleDestroy() {
+    this.closing = true;
+    this.startup.abort();
+    this.db.isDbReady.off('yes', this.ready);
+    this.eventService.eventPipe.off('configUpd', this.configure);
+    this.eventService.eventPipe.off('brokenStreamInput', this.broken);
+    this.eventService.eventPipe.off('cycleRestart', this.cycle);
+    await Promise.all(
+      this.runningStreams.map((engine) => this.release(engine)),
+    );
+  }
+  public async findAllStreams(): Promise<Stream[]> {
+    const streams: Stream[] = await this.db.storage.getData('/streams');
+    return streams;
+  }
+  public async findAllOnlineStreams(): Promise<FfmpegEngineService[]> {
+    const onlineStreams: FfmpegEngineService[] = this.runningStreams;
+    return onlineStreams;
+  }
+  /**
+   * Для web-интерфейса. Получить список стримов. Будем получать 2 массива. Из конфига и из памяти.
+   * Мержить и отдавать.
+   */
+
+  public async starter() {
+    const revision = this.revision;
+    const streams = await this.findAllStreams();
+    for (const { number } of streams) {
+      if (this.closing || revision !== this.revision) break;
+      await this.db.mutations
+        .run(async () => {
+          if (revision !== this.revision) return;
+          const stream = await this.findStream(number);
+          if (stream?.isActive && !this.findRunningStream(number)) {
+            await this.startStream(stream, await this.profileLoader());
+          }
+        })
+        .catch((error) => this.logger.error(error, this.prefix));
+      if (!this.closing)
+        await delay(100, undefined, { signal: this.startup.signal }).catch(
+          (error) => {
+            if (!this.closing) throw error;
+          },
+        );
+    }
+    if (revision === this.revision && !this.closing) this.initialized = true;
+  }
+  public findRunningStream(streamNumber: number): FfmpegEngineService {
+    const number = normalizeStreamNumber(streamNumber);
+    return this.runningStreams.find(
+      (stream) => Number(stream.params.number) === number,
+    );
+  }
+  public async restartRunningStream(streamNumber: number): Promise<boolean> {
+    const number = normalizeStreamNumber(streamNumber);
+    const command = await this.db.mutations.run(async () => {
+      const engine = this.findRunningStream(number);
+      const stream = await this.findStream(number);
+      if (!engine || !stream?.isActive || this.closing) return;
+      const profile = (await this.profileLoader()).find(
+        (p) => p.name === stream.ffmpegProfile,
+      );
+      if (!profile) throw new BadRequestException('Профиль FFmpeg не найден');
+      // Ошибка новой команды не должна останавливать исправный процесс.
+      this.mediaPolicy.arguments(profile, stream.inputs[0]?.uri, stream.output);
+      // Не удерживаем очередь БД, пока завершается старый процесс.
+      return { engine, done: engine.restart(stream, profile) };
+    });
+    if (!command) return false;
+    await command.done;
+    if (command.engine.stats.state === 'error')
+      throw new ConflictException(command.engine.stats.status);
+    return command.engine.stats.desiredRunning;
+  }
+  public async findStream(streamNumber: number): Promise<Stream> {
+    const number = normalizeStreamNumber(streamNumber);
+    const streams = await this.findAllStreams();
+    return streams.find((stream) => Number(stream.number) === number);
+  }
+  public async stopStream(number: number) {
+    number = normalizeStreamNumber(number);
+    // Остановить нужно и поток со старой некорректной конфигурацией.
+    // Для смены флага не требуется повторная валидация источников/профиля.
+    const command = await this.db.mutations.run(async () => {
+      const streams = await this.findAllStreams();
+      const index = streams.findIndex((row) => Number(row.number) === number);
+      if (index < 0) throw new NotFoundException('Поток не найден');
+      const current = streams[index];
+      await this.persistStream(index, current, {
+        ...current,
+        number,
+        isActive: false,
+      });
+      const engine = this.findRunningStream(number);
+      if (engine) return { done: this.release(engine) };
+    });
+    await command?.done;
+  }
+  private async release(engine: FfmpegEngineService) {
+    if (!(await engine.dispose()))
+      throw new ConflictException('Не подтверждена остановка FFmpeg');
+    this.runningStreams = this.runningStreams.filter((row) => row !== engine);
+  }
+  public async startStreamButton(number: number) {
+    number = normalizeStreamNumber(number);
+    await this.db.mutations.run(async () => {
+      if (this.closing)
+        throw new ConflictException('Приложение завершает работу');
+      const configured = await this.findStream(number);
+      if (!configured) throw new NotFoundException('Поток не найден');
+      const existing = this.findRunningStream(number);
+      if (existing?.stats.desiredRunning) {
+        void existing.start();
+        return;
+      }
+      if (existing) await this.release(existing);
+      const stream = this.prepareStream({
+        ...configured,
+        number,
+        isActive: true,
+      });
+      const profiles = await this.profileLoader();
+      if (!profiles.some((p) => p.name === stream.ffmpegProfile)) {
+        throw new BadRequestException('Профиль FFmpeg не найден');
+      }
+      await this.saveStream(stream, true);
+      await this.startStream(stream, profiles);
+    });
+  }
+  public async updateStream(stream: Stream): Promise<boolean> {
+    return this.db.mutations.run(async () => {
+      const current = await this.findStream(stream.number);
+      if (!current) return false;
+      const inputs = stream.inputs?.map((input) => {
+        const old = current.inputs?.find((i) => i.uri === input.uri);
+        const scheduled =
+          old?.scheduled && !old.scheduled.status && !checkbox(input.isActive)
+            ? {
+                ...old.scheduled,
+                status: 'cancelled' as const,
+                finishedAt: new Date().toISOString(),
+              }
+            : old?.scheduled;
+        return {
+          uri: input.uri,
+          priority: input.priority,
+          isActive: input.isActive,
+          ...(scheduled ? { scheduled } : {}),
+          isBroken: old?.isBroken ?? false,
+          lastTimeCheck: old?.lastTimeCheck ?? 0,
+          ...(old?.streams ? { streams: old.streams } : {}),
+        };
+      });
+      return this.saveStream({ ...stream, inputs });
+    });
+  }
+  public async recordProbes(
+    number: number,
+    results: Map<string, FfprobeResult>,
+    signal: AbortSignal,
+  ) {
+    await this.db.mutations.run(async () => {
+      const current = await this.findStream(number);
+      if (!current || signal.aborted || this.closing) return;
+      const engine = this.findRunningStream(number);
+      const inputs = current.inputs.map((input) => {
+        const result = results.get(input.uri);
+        if (
+          !result ||
+          !input.isActive ||
+          (engine?.stats.processAlive && engine.uri === input.uri)
+        )
+          return input;
+        return {
+          ...input,
+          isBroken: !result.isSuccess,
+          streams: result.data,
+          lastTimeCheck: Math.floor(Date.now() / 1000),
+        };
+      });
+      await this.saveStream({ ...current, inputs });
+    });
+  }
+  private async saveStream(stream: Stream, activate = false): Promise<boolean> {
+    const prepared = this.prepareStream(stream);
+    const streams = await this.findAllStreams();
+    const index = streams.findIndex(
+      (row) => Number(row.number) === prepared.number,
+    );
+    if (index < 0) return false;
+    const current = streams[index];
+    // Не запрещаем остановку/обслуживание старого потока, если его профиль
+    // уже отсутствовал в конфигурации до введения проверки зависимостей.
+    if (current.ffmpegProfile !== prepared.ffmpegProfile) {
+      await this.requireProfile(prepared.ffmpegProfile, prepared);
+    }
+    // Запоздалое сохранение формы или проверки не отменяет команду stop.
+    const updated = {
+      ...current,
+      ...prepared,
+      isActive: activate || current.isActive,
+    };
+    await this.persistStream(index, current, updated);
+    return true;
+  }
+  private async persistStream(
+    index: number,
+    current: Stream,
+    updated: Stream,
+  ): Promise<void> {
+    await this.db.storage.push(`/streams[${index}]`, updated, true);
+    // Не отдаём движку ссылки на изменяемые записи JsonDB.
+    Object.assign(current, updated);
+    const running = this.findRunningStream(updated.number);
+    if (running) Object.assign(running.params, structuredClone(updated));
+    this.eventService.eventPipe.emit('updateStream', updated);
+  }
+  private prepareStream(stream: Stream): Stream {
+    const number = normalizeStreamNumber(stream?.number);
+    const validation = this.validateStream(stream);
+    if (!validation.isValid) throw new BadRequestException(validation.message);
+    this.mediaPolicy.uri(stream.output);
+    stream.inputs.forEach((input) => this.mediaPolicy.uri(input.uri));
+    if (
+      new Set(stream.inputs.map((i) => i.uri)).size !== stream.inputs.length ||
+      new Set(stream.inputs.map((i) => Number(i.priority))).size !==
+        stream.inputs.length
     ) {
-        this.db.isDbReady.on('yes', () => {
+      throw new BadRequestException(
+        'URI и приоритеты источников должны быть уникальными',
+      );
+    }
+    return {
+      ...stream,
+      number,
+      ...(stream.isActive !== undefined
+        ? {
+            isActive: checkbox(stream.isActive),
+          }
+        : {}),
+      inputs: stream.inputs
+        .map((input) => ({
+          ...input,
+          isActive: checkbox(input.isActive),
+          isBroken: input.isBroken === true,
+          lastTimeCheck: Number(input.lastTimeCheck) || 0,
+          priority: Number(input.priority),
+        }))
+        .sort((a, b) => a.priority - b.priority),
+    };
+  }
+  private async requireProfile(name: string, stream: Stream): Promise<void> {
+    const profiles: Profile[] = await this.db.storage.getData('/profiles');
+    const profile = profiles.find((row) => row.name === name);
+    if (!profile) {
+      throw new BadRequestException('Указанный профиль FFmpeg не найден');
+    }
+    this.mediaPolicy.arguments(profile, stream.inputs[0].uri, stream.output);
+  }
+  public async createStream(stream: Stream): Promise<boolean> {
+    return this.db.mutations.run(async () => {
+      const prepared = this.prepareStream(stream);
+      const streams = await this.findAllStreams();
+      if (streams.some((row) => Number(row.number) === prepared.number)) {
+        throw new ConflictException(
+          `Поток с номером ${prepared.number} уже существует`,
+        );
+      }
+      await this.requireProfile(prepared.ffmpegProfile, prepared);
+      for (const input of prepared.inputs) {
+        delete input.scheduled;
+        delete input.streams;
+        input.isBroken = false;
+        input.lastTimeCheck = 0;
+      }
+      await this.db.storage.push('/streams[]', prepared);
+      return true;
+    });
+  }
+  public async deteleStream(number: number): Promise<boolean> {
+    number = normalizeStreamNumber(number);
+    return this.db.mutations.run(async () => {
+      const streams = await this.findAllStreams();
+      const index = streams.findIndex((row) => Number(row.number) === number);
+      if (index < 0) return false;
+      const engine = this.findRunningStream(number);
+      if (engine) await this.release(engine);
+      await this.db.storage.delete(`/streams[${index}]`);
+      this.eventService.eventPipe.emit('streamDeleted', number);
+      return true;
+    });
+  }
+  public async detectUniqueFreeNumber() {
+    const streams: Stream[] = await this.findAllStreams();
+    let i = 1;
+    while (true) {
+      if (streams.find((str) => str.number == i)) i++;
+      else break;
+    }
+    return i;
+  }
+  private async startStream(stream: Stream, profiles: Profile[]) {
+    if (this.closing || this.findRunningStream(stream.number)) return;
+    if (
+      !stream.ffmpegProfile ||
+      !stream.inputs ||
+      !stream.output ||
+      !stream.name
+    ) {
+      this.logger.debug(`wrong stream ${stream.name} configuration.Skip it`);
+      return;
+    }
+    const profileParams = profiles.find(
+      (el) => el.name == stream.ffmpegProfile,
+    );
+    if (!profileParams) {
+      this.logger.error(
+        `cant find ffmpeg profile for channel ${stream.name}`,
+        this.prefix,
+        '[starter]',
+      );
+      return;
+    } else {
+      if (stream.isActive)
+        this.runningStreams.push(
+          new FfmpegEngineService(
+            this.logger,
+            {
+              ...structuredClone(stream),
+              number: normalizeStreamNumber(stream.number),
+            },
+            profileParams,
+            this.eventService.eventPipe,
+            this.streamOptions,
+            this.mediaPolicy,
+            this.outputs,
+          ),
+        );
+      else
+        this.logger.info(
+          `${stream.name} is not active`,
+          this.prefix,
+          '[starter]',
+        );
+    }
+  }
 
-            this.db.storage.getData('/settings').then(data => {
-                if (data) if (typeof data.isFfmpegLogParse == 'boolean') {
-                    this.streamOptions.isFfmpegLogParse = data.isFfmpegLogParse
-                    if (data.ffmpegLogParseInterval) if (!isNaN(Number(data.ffmpegLogParseInterval))) if (Number(data.ffmpegLogParseInterval) > 0) {
-                        this.streamOptions.ffmpegLogParseInterval = Number(data.ffmpegLogParseInterval)
-                    }
-                }
-                return;
-            }).then(() => {
-                this.starter()
-            })
+  private async profileLoader(): Promise<Profile[]> {
+    this.logger.debug(`start profile loader`, this.prefix, '[profileLoader]');
+    try {
+      const profiles = await this.db.storage.getData('/profiles');
+      if (!Array.isArray(profiles)) {
+        this.logger.error(
+          `invalid profiles. Create empty one`,
+          this.prefix,
+          '[profileLoader]',
+        );
+      }
+      return profiles;
+    } catch (error) {
+      this.logger.error(error, this.prefix, '[profileLoader]');
+      return [];
+    }
+  }
+  /**
+   * Изменить приобритет на первый у источника какого-то канала.
+   * @param uri
+   * @param number
+   */
+  public async topUriPriority(number: number, uri: string): Promise<boolean> {
+    number = normalizeStreamNumber(number);
+    return this.db.mutations.run(async () => {
+      const current = await this.findStream(number);
+      if (!current) return false;
+      const inputs = current.inputs.map((input) => ({ ...input }));
+      const index = inputs.findIndex((input) => input.uri === uri);
+      if (index < 0) return false;
+      inputs.unshift(inputs.splice(index, 1)[0]);
+      inputs.forEach((input, i) => (input.priority = i + 1));
+      return this.saveStream({ ...current, number, inputs });
+    });
+  }
+  async scheduleSwitch(
+    number: number,
+    uri: string,
+    at: string,
+    cancel = false,
+  ) {
+    number = normalizeStreamNumber(number);
+    return this.db.mutations.run(async () => {
+      const stream = structuredClone(await this.findStream(number));
+      const input = stream?.inputs.find((i) => i.uri === uri);
+      if (!input) throw new NotFoundException('Поток или источник не найден');
+      if (cancel) {
+        if (
+          !input.scheduled ||
+          input.scheduled.status ||
+          at !== input.scheduled.at
+        ) {
+          throw new ConflictException('Задание уже изменено');
+        }
+        if (!Number.isFinite(utcTime(at))) delete input.scheduled;
+        else
+          input.scheduled = {
+            at,
+            status: 'cancelled',
+            finishedAt: new Date().toISOString(),
+          };
+      } else {
+        if (!(utcTime(at) > Date.now()))
+          throw new BadRequestException('Укажите будущую дату и время UTC');
+        if (!input.isActive) throw new ConflictException('Источник выключен');
+        if (
+          stream.inputs.some(
+            (i) => i !== input && i.scheduled?.at === at && !i.scheduled.status,
+          )
+        ) {
+          throw new ConflictException(
+            'На это время уже назначено переключение',
+          );
+        }
+        input.scheduled = { at };
+      }
+      return this.saveStream(stream);
+    });
+  }
 
-        })
-        //Слушаем изменения в конфиге и если они появились - пройти по стримам и актуализировать параметры.
-        // пока там 2 параметра: isFfmpegLogParse, ffmpegLogParseInterval
-        this.options.optionsEvents.on('configUpd', data => {
-            this.logger.warn(data, this.prefix, '[contructror]');
-            let streams = this.findAllOnlineStreams().then(streams => {
-                streams.forEach(stream => {
-                    this.logger.trace(Object.keys(data)[0], this.prefix, '[constructor]');
-                    stream.streamOptions[Object.keys(data)[0]] = data[Object.keys(data)[0]];
-                })
-            })
-        })
-    }
-    public async findAllStreams(): Promise<Stream[]> {
-        let streams: Stream[] = await this.db.storage.getData('/streams');
-        return streams;
-    }
-    public async findAllOnlineStreams(): Promise<FfmpegEngineService[]> {
-        let onlineStreams: FfmpegEngineService[] = this.runningStreams;
-        return onlineStreams;
-    }
-    /**
-     * Для web-интерфейса. Получить список стримов. Будем получать 2 массива. Из конфига и из памяти.
-     * Мержить и отдавать.
-     */
-
-    public async starter() {
-        this.delay(1000);
-        let profiles: Profile[] = await this.profileLoader();
-        let streams: Stream[] = await this.findAllStreams();
-        if (Array.isArray(streams)) {
-            for (let stream of streams) {
-                await this.startStream(stream, profiles);
-                await this.delay(100);
-            }
-        } else {
-            this.logger.error(`no streams config! Create empty`, this.prefix, '[starter]')
-        }
-        this.logger.debug(streams, this.prefix, '[starter]')
-
-    }
-    public findRunningStream(streamNumber: number): FfmpegEngineService {
-        return this.runningStreams.find(stream => stream.params.number == streamNumber);
-
-    }
-    public async restartRunningStream(streamNumber: number): Promise<boolean> {
-        this.logger.debug(`try to restart stream ${streamNumber}`, this.prefix, '[restartRunningStream]')
-        let stream = this.findRunningStream(streamNumber);
-        if (!stream) {
-            this.logger.warn(`cant find online stream ${streamNumber}`, this.prefix);
-            return false;
-        }
-        await stream.restart();
-        return true;
-    }
-    public async findStream(streamNumber: number): Promise<Stream> {
-        let streams: Stream[] = await this.findAllStreams();
-        let stream = streams.find(stream => stream.number == streamNumber);
-        if (stream) return stream;
-    }
-    public async stopStream(number: number) {
-        let stream: Stream = await this.findStream(number);
-        if (stream) {
-            stream.isActive = false;
-            await this.updateStream(stream);
-        }
-        let index = this.runningStreams.findIndex(r => r.params.number == number);
-        if (index == -1) {
-            this.logger.warn(`cant find stream number ${number} in active ffmpeg streams`, this.prefix, '[stopStream]');
-            return;
-        }
-        let streamActive = this.runningStreams[index];
-        if (streamActive) {
-            this.logger.debug(`stream is active ${streamActive.inputNumber}`, this.prefix, '[stopStream]')
-            if (streamActive.stats.isRunning) await streamActive.stop();
-            this.runningStreams.splice(index, 1); // новое. Удаление экземпляра класса после остановки ffmpeg;
-        }
+  async executeSwitch(
+    number: number,
+    uri: string,
+    at: string,
+    expired: boolean,
+  ) {
+    const revision = this.revision;
+    const command = await this.db.mutations.run(async () => {
+      if (
+        this.closing ||
+        revision !== this.revision ||
+        !(utcTime(at) <= Date.now())
+      )
         return;
-    }
-    public async startStreamButton(number: number) {
-        let runningStream = this.runningStreams.find(r => r.params.number == number);
-        if (runningStream) {
-            this.logger.debug(`start already starting stream number ${number}`, this.prefix, '[startStreamButton]')
-            runningStream.start();
-        }
-        else {
-            this.logger.debug(`create new stream number ${number} for start`, this.prefix, '[startStreamButton]')
-            let stream: Stream = await this.findStream(number);
-            if (stream) {
-                stream.isActive = true;
-                await this.updateStream(stream);
-                let profiles: Profile[] = await this.profileLoader();
-                this.logger.debug(`start stream number ${number}`, this.prefix, '[startStreamButton]')
-                await this.startStream(stream, profiles);
-            }
-        }
+      const stream = structuredClone(await this.findStream(number));
+      const target = stream?.inputs.find((i) => i.uri === uri);
+      if (
+        !target?.scheduled ||
+        target.scheduled.at !== at ||
+        target.scheduled.status
+      )
         return;
+      const engine = this.findRunningStream(number);
+      const restart =
+        stream.isActive &&
+        engine?.stats.desiredRunning &&
+        (!engine.stats.processAlive || engine.uri !== uri);
+      let status: SwitchTask['status'];
+      if (expired || Date.now() - utcTime(at) > 60000) status = 'expired';
+      else if (!target.isActive || target.isBroken) status = 'unavailable';
+      else {
+        stream.inputs = [
+          target,
+          ...stream.inputs
+            .filter((i) => i !== target)
+            .sort((a, b) => a.priority - b.priority),
+        ];
+        stream.inputs.forEach((i, index) => (i.priority = index + 1));
+        status = restart ? 'requested' : 'priority';
+      }
+      const finishedAt = new Date().toISOString();
+      target.scheduled = { at, status, finishedAt };
+      // Сначала фиксируем выбор и потребление задания одним сохранением.
+      await this.saveStream(stream);
+      if (status !== 'requested' || this.closing) return;
+      const profile = (await this.profileLoader()).find(
+        (p) => p.name === stream.ffmpegProfile,
+      );
+      return {
+        engine,
+        finishedAt,
+        done: profile ? engine.restart(stream, profile) : undefined,
+      };
+    });
+    if (!command) return;
+    let status: SwitchTask['status'] = 'failed';
+    try {
+      await command.done;
+      if (
+        command.done &&
+        command.engine.uri === uri &&
+        command.engine.stats.processAlive
+      )
+        status = 'started';
+    } finally {
+      await this.db.mutations.run(async () => {
+        if (revision !== this.revision) return;
+        const stream = structuredClone(await this.findStream(number));
+        const task = stream?.inputs.find((i) => i.uri === uri)?.scheduled;
+        if (
+          task?.status !== 'requested' ||
+          task.at !== at ||
+          task.finishedAt !== command.finishedAt
+        )
+          return;
+        task.status = status;
+        task.finishedAt = new Date().toISOString();
+        await this.saveStream(stream);
+      });
     }
-    public async updateStream(stream: Stream): Promise<boolean> {
-        let index = await this.db.storage.getIndex('/streams', stream.number, "number");
-        this.logger.debug(index, this.prefix, '[updateStream]')
-        stream.inputs.forEach(input => {
-            if (!input.isActive) input.isActive = false;
-            if (!input.isBroken) input.isBroken = false;
-            if (!input.lastTimeCheck) input.lastTimeCheck = 0;
-            input.priority = Number(input.priority);
-        })
-        stream.inputs.sort((a, b) => {
-            if (a.priority > b.priority) return 1;
-            else return -1;
-        })
-        this.logger.trace(stream.inputs, this.prefix, '[updateStream]');
-        let currStream: Stream = await this.findStream(stream.number);
-        if (!currStream) {
-            this.logger.error(`failed to update stream ${stream.number} - not found in config`, this.prefix, '[updateStream]');
-            return false;
-        }
-        currStream = Object.assign(currStream, stream);
-        await this.db.storage.push(`/streams[${index}]`, currStream, true);
-        return true;
+  }
+  public validateStream(stream: Stream) {
+    const checkRes = {
+      isValid: true,
+      message: '',
+    };
+    if (typeof stream.name !== 'string' || !stream.name.trim()) {
+      checkRes.message = 'Не задано имя потока. \n';
+      checkRes.isValid = false;
     }
-    public async createStream(stream: Stream): Promise<boolean> {
-        let index = await this.db.storage.getIndex('/streams', stream.number, "number");
-        this.logger.debug(index, this.prefix, '[updateStream]')
+    if (!stream.number) {
+      checkRes.message += 'Не задан номер потока. \n';
+      checkRes.isValid = false;
+    }
+    try {
+      normalizeStreamNumber(stream.number);
+    } catch {
+      checkRes.message +=
+        'Номер потока должен быть положительным целым числом. \n';
+      checkRes.isValid = false;
+    }
 
-        if (index != -1) {
-            this.logger.error(`failed to create stream ${stream.number} -already exists`, this.prefix, '[updateStream]');
-            return false;
-        }
-        this.logger.warn(stream, this.prefix, '[createStream]')
-        await this.db.storage.push(`/streams[]`, stream);
-        return true;
+    if (typeof stream.output !== 'string' || !stream.output.trim()) {
+      checkRes.message += 'Не задан URL выходного потока. \n';
+      checkRes.isValid = false;
     }
-    public async deteleStream(number: number): Promise<boolean> {
-        let index = await this.db.storage.getIndex('/streams', number, "number");
-        this.logger.debug(index, this.prefix, '[deteleStream]')
-        let currStream = await this.findStream(number);
-        if (!currStream) {
-            this.logger.error(`failed to delete stream ${number} - not found in config`, this.prefix, '[deteleStream]');
-            return false;
-        }
-        let runningStreamIndex: number = this.runningStreams.findIndex(stream => stream.params.number == number);
-        if (runningStreamIndex != -1) {
-            await this.runningStreams[runningStreamIndex].stop();
-            this.runningStreams.splice(runningStreamIndex, 1);
-        }
-        await this.db.storage.delete(`/streams[${index}]`);
-        return true;
+    if (
+      typeof stream.ffmpegProfile !== 'string' ||
+      !stream.ffmpegProfile.trim()
+    ) {
+      checkRes.message += 'Не выбран ffmpeg профиль \n';
+      checkRes.isValid = false;
     }
-    public async detectUniqueFreeNumber() {
-        let streams: Stream[] = await this.findAllStreams();
-        let i = 1;
-        while (true) {
-            if (streams.find(str => str.number == i)) i++;
-            else break;
-        }
-        return i;
+    if (!Array.isArray(stream.inputs) || stream.inputs.length === 0) {
+      checkRes.message += 'Не добавлен ни один источник. \n';
+      checkRes.isValid = false;
+    } else if (
+      stream.inputs.some(
+        (input) =>
+          !input ||
+          typeof input.uri !== 'string' ||
+          !input.uri.trim() ||
+          !Number.isSafeInteger(Number(input.priority)) ||
+          Number(input.priority) <= 0,
+      )
+    ) {
+      checkRes.message +=
+        'Для каждого источника укажите URI и положительный целый приоритет. \n';
+      checkRes.isValid = false;
     }
-    private async startStream(stream: Stream, profiles: Profile[]) {
-        if (!stream.ffmpegProfile || !stream.inputs || !stream.output || !stream.name) {
-            this.logger.debug(`wrong stream ${stream.name} configuration.Skip it`)
-            return;
-        }
-        let profileParams = profiles.find(el => el.name == stream.ffmpegProfile);
-        if (!profileParams) {
-            this.logger.error(`cant find ffmpeg profile for channel ${stream.name}`, this.prefix, '[starter]');
-            return;
-        } else {
-            if (stream.isActive)
-                this.runningStreams.push(new FfmpegEngineService(this.logger, stream, profileParams, this.analyser.eventPipe, this.streamOptions))
-            else this.logger.info(`${stream.name} is not active`, this.prefix, '[starter]')
-        }
-    }
-
-    private async profileLoader(): Promise<Profile[]> {
-        this.logger.debug(`start profile loader`, this.prefix, '[profileLoader]');
-        try {
-            let profiles = await this.db.storage.getData('/profiles')
-            if (!Array.isArray(profiles)) {
-                this.logger.error(`invalid profiles. Create empty one`, this.prefix, '[profileLoader]')
-
-            }
-            return profiles;
-        } catch (error) {
-            this.logger.error(error, this.prefix, '[profileLoader]');
-            return [];
-        }
-
-    }
-    /**
-     * Изменить приобритет на первый у источника какого-то канала.
-     * @param uri 
-     * @param number 
-     */
-    public async topUriPriority(number: number, uri: string): Promise<boolean> {
-        this.logger.debug(`set stream ${number}, input uri ${uri} to top`, this.prefix, '[topUriPriority]')
-        let curStream: Stream = await this.findStream(number);
-        if (!curStream) {
-            this.logger.error(`stream ${number} not found in DB!`, this.prefix, '[topUriPriority]')
-            return false;
-        }
-        let index = curStream.inputs.findIndex(r => r.uri == uri);
-        if (index == -1) {
-            this.logger.warn(`${uri} for stream ${number} - not found`, this.prefix, '[topUriPriority]')
-            return false
-        }
-        let input = curStream.inputs.splice(index, 1);
-        curStream.inputs.unshift(input[0]);
-        // Пересчитать priority
-        let i = 1;
-        curStream.inputs.forEach(input => {
-            input.priority = i;
-            i++;
-        })
-        return true;
-    }
-    public async delay(ms: number) {
-        return new Promise(resolve => setTimeout(resolve, ms));
-    }
-    public validateStream(stream: Stream) {
-        let checkRes = {
-            isValid: true,
-            message: ''
-        }
-        if (!stream.name) {
-            checkRes.message = "Не задано имя потока. \n";
-            checkRes.isValid = false;
-        }
-        if (!stream.number) {
-            checkRes.message += "Не задан номер потока. \n";
-            checkRes.isValid = false;
-        }
-        if (isNaN(Number(stream.number))) {
-            checkRes.message += "Не корректный номер потока. Укажите число. \n";
-            checkRes.isValid = false;
-        } else if (Number(stream.number) < 0) {
-            checkRes.message += "Нужно указать число больше нуля. \n";
-            checkRes.isValid = false;
-        }
-
-        if (!stream.output) {
-            checkRes.message += "Не задан URL выходного потока. \n";
-            checkRes.isValid = false;
-        }
-        if (!stream.ffmpegProfile) {
-            checkRes.message += "Не выбран ffmpeg профиль \n";
-            checkRes.isValid = false;
-        }
-        if (stream.inputs.length == 0) {
-            checkRes.message += "Не добавлен ни один источник. \n";
-            checkRes.isValid = false;
-        }
-        return checkRes;
-    }
+    return checkRes;
+  }
 }

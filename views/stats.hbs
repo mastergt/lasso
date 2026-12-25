@@ -4,8 +4,16 @@
 <main class="col-md-9 ms-sm-auto col-lg-10 px-md-4">
     <div
         class="d-flex justify-content-between flex-wrap flex-md-nowrap align-items-center pt-3 pb-2 mb-3 border-bottom">
-        <h1 class="h2">Cтатистика использования GPU:</h1>
+        <h1 class="h2">Состояние Lasso</h1>
     </div>
+    <p>Работают: <b>{{metrics.running}}</b> · Ошибка: <b>{{metrics.errors}}</b> · Автоперезапуски за минуту: <b>{{metrics.restartsLastMinute}}</b></p>
+    <p>FFprobe: выполняется {{metrics.probes.active}}, в очереди {{metrics.probes.queued}} · Ошибки записи с запуска: {{metrics.saveErrors}}</p>
+    {{#if progress}}
+    <table class="table table-sm">
+        <thead><tr><th>Поток</th><th>Состояние</th><th>Последний прогресс (UTC)</th></tr></thead>
+        <tbody>{{#each progress}}<tr><td>{{number}}</td><td>{{state}}</td><td>{{time}}</td></tr>{{/each}}</tbody>
+    </table>
+    {{/if}}
     {{#if isFound}}
     <h3 class="h4"> Статистика GPU:</h3>
     <div class="table-responsive">
@@ -36,7 +44,7 @@
         </table>
     </div>
     {{else}}
-    <p>команда nvidia-smi не найдена или нет доступных GPU</p>
+    <p>Статистика GPU недоступна. Проверьте наличие NVIDIA и работу nvidia-smi.</p>
     {{/if}}
 </main>
 {{> footer}}

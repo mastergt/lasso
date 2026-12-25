@@ -15,14 +15,21 @@
                 <div class="alert alert-secondary" role="alert">
                     Состояние входных URI стрима: <b>{{this.name}}</b>
                 </div>
+                <div class="input-group mb-3">
+                    <label class="input-group-text" for="outputUri">Выходной URI</label>
+                    <input class="form-control" id="outputUri" type="text" value="{{output}}" readonly>
+                </div>
                 <table class="table">
                     <thead>
                         <tr>
                             <th scope="col">#</th>
                             <th scope="col">Входной URI</th>
                             <th scope="col">Состояние источника</th>
+                            <th scope="col">Переключение (UTC)</th>
+                            {{#if isAdmin}}
                             <th scope="col"></th>
                             <th scope="col"></th>
+                            {{/if}}
                         </tr>
                     </thead>
                     <tbody>
@@ -31,22 +38,32 @@
                             <th scope="row">{{this.priority}}</th>
                             <td>{{this.uri}}</td>
                             <td>{{this.status}}</td>
+                            <td>{{this.taskLabel}}
+                                {{#if @root.isAdmin}}
+                                {{#if this.canCancel}}
+                                <button type="button" class="btn btn-outline-danger btn-sm" name="cancelSwitch"
+                                    data-number="{{../number}}" data-uri="{{this.uri}}" data-at="{{this.scheduled.at}}">Отменить</button>
+                                {{/if}}
+                                {{/if}}
+                            </td>
+                            {{#if @root.isAdmin}}
                             {{#if this.buttonDisabled}}
                             <td><button type="submit" class="btn btn-success btn-sm" disabled>Переключить</button></td>
                             <td><button type="submit" class="btn btn-success btn-sm" disabled>Запланировать
                                     переключение</button>
                             </td>
                             {{else}}
-                            <form action="/streams/switch" method="POST">
-                                <input type="hidden" name="uri" id="_uriId" value="{{this.uri}}">
-                                <input type="hidden" name="number" id="_numberId" value="{{../number}}">
-                                <input type="hidden" name="name" id="_nameId" value="{{../name}}">
-                                <td><button type="submit" class="btn btn-warning btn-sm">Переключить</button></td>
-                            </form>
+                            <td><form action="/streams/switch" method="POST">
+                                <input type="hidden" name="uri" value="{{this.uri}}">
+                                <input type="hidden" name="number" value="{{../number}}">
+                                <input type="hidden" name="name" value="{{../name}}">
+                                <button type="submit" class="btn btn-warning btn-sm">Переключить</button>
+                            </form></td>
                             <td><button name="shedule" class="btn btn-success btn-sm" data-bs-toggle="modal"
-                                    data-bs-target="#switchModal" value="[{{../number}},{{this.uri}}]">Запланировать
+                                    data-bs-target="#switchModal" data-number="{{../number}}" data-uri="{{this.uri}}">Запланировать
                                     переключение </button>
                             </td>
+                            {{/if}}
                             {{/if}}
                         </tr>
                         {{/each}}
@@ -56,6 +73,7 @@
 
 
 
+            {{#if isAdmin}}
             <!-- Modal -->
             <div class="modal fade" id="switchModal" tabindex="-1" aria-labelledby="exampleModalLabel"
                 aria-hidden="true">
@@ -68,17 +86,18 @@
                         <div class="modal-body">
                             <p>Когда будем переключать источник вещания?</p>
                             <div class="form-check">
-                                <input class="form-check-input" type="checkbox" id="_firstFlapId" value=""
-                                    id="flexCheckDefault">
-                                <label class="form-check-label" for="flexCheckDefault">
-                                    При первом падении текущего источника
+                                <input class="form-check-input" type="checkbox" id="_firstFlapId">
+                                <label class="form-check-label" for="_firstFlapId">
+                                    Только изменить приоритет для следующего запуска
                                 </label>
                             </div>
                             <p>или</p>
                             <div class="cs-form">
-                                <input type="time" id="_modalTimeId" class="form-control" value="05:00" />
+                                <label for="_modalTimeId">Однократно, по местному времени браузера. Заменит предыдущее задание этого источника.</label>
+                                <input type="datetime-local" id="_modalTimeId" class="form-control" />
                             </div>
                             <input type="hidden" name="uri" id="_modalUriId">
+                            <input type="hidden" id="_numberId">
                         </div>
                         <div class="modal-footer">
                             <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">отмена</button>
@@ -87,6 +106,7 @@
                     </div>
                 </div>
             </div>
+            {{/if}}
         </div>
 
         <div class="row">
@@ -104,7 +124,9 @@
                 <button type="submit" id='startButton' class="btn btn-success">Запустить запрос логов</button>
             </div>
             <div class="col">
+                {{#if canOperate}}
                 <button type="submit" id='restartButton' class="btn btn-warning">Рестарт потока</button>
+                {{/if}}
             </div>
             <div class="col"></div>
             <div class="col"></div>

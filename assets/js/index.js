@@ -31,45 +31,32 @@ $(document).ready(function () {
                 '</select> строк'
         }
     })
+
+    let allStartButton = $('#allStartBtn');
+    let allStopButton = $('#allStopBtn');
+    let isProcessingGif = $('#isProcessing');
+    function run(action) {
+        allStartButton.prop("disabled", true);
+        allStopButton.prop("disabled", true);
+        isProcessingGif.removeAttr("hidden");
+        isProcessingGif.show();
+        $.ajax({
+            url: 'all/stream/' + action,
+            type: 'POST',
+            success: () => location.reload(),
+            error: xhr => alert(xhr.responseJSON?.message || 'Операция прервана. Проверьте состояние потоков.'),
+            complete: () => {
+                isProcessingGif.hide();
+                allStartButton.prop('disabled', false);
+                allStopButton.prop('disabled', false);
+            }
+        });
+    }
+    allStartButton.click(() => run('start'));
+    allStopButton.click(() => run('stop'));
 });
 
 
-$('#thNumberId').click(function () {
-    sortField('number')
-})
-
-$('#thNameId').click(function () {
-    sortField('name')
-})
-$('#thLastStartId').click(function () {
-    sortField('lastStartTimePretty')
-})
-$('#thLastWorkId').click(function () {
-    sortField('lastWorkTimePretty')
-})
-$('#thRestartId').click(function () {
-    sortField('restartCount')
-})
-$('#thIsRunId').click(function () {
-    sortField('isRunning')
-})
-$('#thIsActId').click(function () {
-    sortField('isActive')
-})
-$('#thFfProfileId').click(function () {
-    sortField('ffmpegProfile')
-})
-
-function sortField(field) {
-    let order = getUrlParameter('order');
-    if (!order) order = 'desc';
-    else if (order == 'desc') order = 'asc';
-    else order = 'desc';
-    var url = new URL(window.location.href);
-    url.searchParams.set('field', field);
-    url.searchParams.set('order', order);
-    window.location.href = url.href;
-}
 
 var getUrlParameter = function getUrlParameter(sParam) {
     var sPageURL = window.location.search.substring(1),

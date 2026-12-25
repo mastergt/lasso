@@ -1,6 +1,6 @@
 {
     "name": "lasso",
-    "version": "0.3.3",
+    "version": "1.0.0",
     "description": "",
     "author": "",
     "private": true,
@@ -13,6 +13,8 @@
         "start:debug": "nest start --debug --watch",
         "start:prod": "node dist/main",
         "lint": "eslint \"{src,apps,libs,test}/**/*.ts\" --fix",
+        "lint:check": "node node_modules/eslint/bin/eslint.js \"{src,apps,libs,test}/**/*.ts\"",
+        "passwords:hash": "node -r ts-node/register src/auth/hash-passwords.cli.ts",
         "test": "jest",
         "test:watch": "jest --watch",
         "test:cov": "jest --coverage",
@@ -38,8 +40,14 @@
         "momentjs": "^2.0.0",
         "node-json-db": "^2.3.0",
         "node-schedule": "^2.1.1",
+        "openid-client": "^6.9.1",
         "reflect-metadata": "^0.2.0",
         "rxjs": "^7.8.1"
+    },
+    "overrides": {
+        "@nestjs/jwt": {
+            "jsonwebtoken": "9.0.3"
+        }
     },
     "devDependencies": {
         "@nestjs/cli": "^10.0.0",
@@ -58,6 +66,7 @@
         "eslint-plugin-prettier": "^5.0.0",
         "jest": "^29.5.0",
         "prettier": "^3.0.0",
+        "socket.io-client": "^4.8.1",
         "source-map-support": "^0.5.21",
         "supertest": "^7.0.0",
         "ts-jest": "^29.1.0",
@@ -81,6 +90,9 @@
             "**/*.(t|j)s"
         ],
         "coverageDirectory": "../coverage",
-        "testEnvironment": "node"
+        "testEnvironment": "node",
+        "setupFilesAfterEnv": [
+            "<rootDir>/../test/setup.ts"
+        ]
     }
 }

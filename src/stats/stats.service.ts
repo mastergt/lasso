@@ -1,50 +1,65 @@
 import { Injectable } from '@nestjs/common';
+import { execFile } from 'child_process';
 import { LoggerService } from '../logger/logger.service';
-import { resolve } from 'path';
-import { rejects } from 'assert';
-const { exec } = require('child_process');
+
+type GpuRow = (number | string)[];
+const columns = [
+  'gpu',
+  'pwr',
+  'gtemp',
+  'sm',
+  'mem',
+  'enc',
+  'dec',
+  'rxpci',
+  'txpci',
+];
+
+function parseCsv(stdout: string): GpuRow[] {
+  const rows: GpuRow[] = [];
+  let indices: number[] = [];
+  for (const line of stdout.split(/\r?\n/)) {
+    const cells = line
+      .replace(/^\s*#/, '')
+      .split(',')
+      .map((cell) => cell.trim().toLowerCase());
+    if (cells[0] === 'gpu') indices = columns.map((key) => cells.indexOf(key));
+    if (!indices.length || !/^\d+$/.test(cells[0])) continue;
+    rows.push(
+      indices.map((i) =>
+        /^\d+(\.\d+)?$/.test(cells[i]) ? Number(cells[i]) : '—',
+      ),
+    );
+  }
+  return rows;
+}
 
 @Injectable()
 export class StatsService {
-    private readonly prefix = '[StatsService]'
-    constructor(
-        private readonly logger: LoggerService
-    ) { }
-    public async getStats(): Promise<Array<any>> {
-        let rows: any[] = [];
-        let rawStats = await this.execNvidiaSmi();
-        let arr = rawStats.split(/\n/);
-        this.logger.debug(`arr length -${arr.length}`, this.prefix, '[getStats]');
-        if (arr.length < 3) {
-            this.logger.error(`unknown nvidia-smi output`, this.prefix, '[getStats]')
-            return [];
-        }
-        arr.splice(0, 2);
-        arr.forEach(row => {
-            let digits = row.split(',').map(el => {
-                if (!isNaN(Number(el))) return Number(el);
-            })
-            digits.splice(8, 2);
-            digits = digits.filter(el => el >= 0)
-            if (digits.length == 9) rows.push(digits);
-        })
-        return rows;
-    }
-    /**
-     * u - utilisation, p - power (temperature), t - pcie bus (tx rx),
-     * @param param 
-     * @returns 
-     */
-    private async execNvidiaSmi(): Promise<string> {
-        return new Promise((resolve, reject) => {
-            exec(`nvidia-smi dmon -s  put --format csv -c 1`, (err, stdout, stderr) => {
-                if (err) {
-                    this.logger.error(err, this.prefix, '[execNvidiaSmi]')
-                    resolve(err);
-                }
-                resolve(stdout);
-            });
-        })
+  constructor(private readonly logger: LoggerService) {}
 
+  async getStats(): Promise<GpuRow[]> {
+    try {
+      const stdout = await new Promise<string>((resolve, reject) => {
+        execFile(
+          'nvidia-smi',
+          ['dmon', '-s', 'put', '--format', 'csv', '-c', '1'],
+          {
+            shell: false,
+            timeout: 5000,
+            killSignal: 'SIGKILL',
+            maxBuffer: 256 * 1024,
+          },
+          (error, output) => (error ? reject(error) : resolve(output)),
+        );
+      });
+      return parseCsv(stdout);
+    } catch (error) {
+      this.logger.warn(
+        `nvidia-smi: ${error.code || 'unavailable'}`,
+        '[StatsService]',
+      );
+      return [];
     }
+  }
 }

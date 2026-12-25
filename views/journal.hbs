@@ -1,0 +1,44 @@
+{{> header}}
+{{> navbar}}
+{{> sidebar}}
+<main class="col-md-9 ms-sm-auto col-lg-10 px-md-4">
+    <div class="d-flex justify-content-between align-items-center pt-3 pb-2 mb-3 border-bottom">
+        <h1 class="h2">Журнал действий</h1>
+        <a class="btn btn-outline-secondary" href="/journal">Обновить</a>
+    </div>
+    {{#if warning}}
+    <div class="alert alert-warning" role="alert">Ошибка чтения или записи журнала. Часть записей может отсутствовать.</div>
+    {{/if}}
+    {{#if entries}}
+    <p class="text-muted">Записей: {{total}}. Время указано в UTC. Принятая команда запуска ещё не подтверждает вещание.</p>
+    <div class="table-responsive">
+        <table class="table table-striped align-middle">
+            <thead>
+                <tr><th>Время (UTC)</th><th>Пользователь</th><th>Роль</th><th>Канал</th><th>Действие</th><th>Источник команды</th><th>Результат</th></tr>
+            </thead>
+            <tbody>
+                {{#each entries}}
+                <tr>
+                    <td class="text-nowrap">{{time}}</td>
+                    <td>{{#if login}}{{login}}<br><small class="text-muted">{{username}}</small>{{else}}{{username}}{{/if}}
+                        <div class="small text-muted">{{provider}}</div></td>
+                    <td>{{role}}</td>
+                    <td>№{{number}} · {{name}}</td>
+                    <td>{{action}}</td>
+                    <td>{{source}}</td>
+                    <td>{{#if accepted}}<span class="badge bg-success">Принято</span>{{else}}<span class="badge bg-danger">Ошибка</span>{{/if}}</td>
+                </tr>
+                {{/each}}
+            </tbody>
+        </table>
+    </div>
+    <nav class="d-flex gap-3 align-items-center" aria-label="Страницы журнала">
+        {{#if previous}}<a href="/journal?page={{previous}}">Новее</a>{{/if}}
+        <span>{{current}} из {{pages}}</span>
+        {{#if next}}<a href="/journal?page={{next}}">Старее</a>{{/if}}
+    </nav>
+    {{else}}
+    <p>Пока нет записей о командах управления потоками.</p>
+    {{/if}}
+</main>
+{{> footer}}

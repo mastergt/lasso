@@ -1,83 +1,108 @@
 export interface Stream {
-    name: string;
-    number: number;
-    inputs?: StreamInput[] // ? - временно. На переходный период.
-    output: string;
-    ffmpegProfile: string;
-    isActive?: boolean;
+  name: string;
+  number: number;
+  inputs?: StreamInput[]; // ? - временно. На переходный период.
+  output: string;
+  ffmpegProfile: string;
+  isActive?: boolean;
 }
 
 export interface StreamInput {
-    uri: string;
-    priority: number;
-    isBroken: boolean;
-    isActive: boolean;
-    lastTimeCheck: number;
-    streams?: string[];
-    scheduled?: {
-        at: string
-    }
+  uri: string;
+  priority: number;
+  isBroken: boolean;
+  isActive: boolean;
+  lastTimeCheck: number;
+  streams?: string[];
+  scheduled?: SwitchTask;
+}
+export interface SwitchTask {
+  at: string;
+  status?:
+    | 'requested'
+    | 'priority'
+    | 'unavailable'
+    | 'expired'
+    | 'cancelled'
+    | 'failed'
+    | 'started';
+  finishedAt?: string;
 }
 export interface LogStream {
-    name: string;
-    number: number;
-    inputs: LogStreamInput[]
+  name: string;
+  number: number;
+  output: string;
+  inputs: LogStreamInput[];
 }
 export interface LogStreamInput extends StreamInput {
-    trclass: string;
-    status: string;
-    buttonDisabled: boolean;
+  trclass: string;
+  status: string;
+  buttonDisabled: boolean;
+  taskLabel?: string;
+  canCancel?: boolean;
 }
-export interface Ffmpeg {
-    number: number;
-    inputNumber: number;
-    pid?: number;
-    isRunning?: boolean;
-    isRunningPretty?: string;
-    lastStartTime?: number;
-    lastStartTimePretty?: string;
-    lastWorkTimePretty?: string;
-    lastStopTime?: number;
-    restartCount?: number;
-    lastError?: string;
-    input?: string
-    frame?: number
-    errorCount?: number;
-    isAlerted?: boolean;
-    closeEyesCount?: number
+export interface FfmpegStats {
+  state?: 'stopped' | 'starting' | 'running' | 'stopping' | 'waiting' | 'error';
+  desiredRunning?: boolean;
+  processAlive?: boolean;
+  outTimeUs?: number;
+  lastProgressTime?: number;
+  number: number;
+  inputNumber: number;
+  currentUri: string;
+  pid?: number;
+  isRunning: boolean;
+  status: string;
+  lastStartTime?: number;
+  lastStartTimePretty?: string;
+  lastWorkTimePretty?: string;
+  lastStopTime?: number;
+  restartCount?: number;
+  lastError?: string;
+  frame?: number;
+  errorCount?: number;
+  isAlerted?: boolean;
+  closeEyesCount?: number;
 }
 export interface SaveStream extends Stream {
-    method: 'create' | 'edit';
+  method: 'create' | 'edit';
 }
 export interface FrontStream extends Stream {
-    ffmpeg: Ffmpeg
+  ffmpegStats: FfmpegStats;
 }
 
 export interface StreamStat {
-    number: number;
-    timestamps: Array<number>
+  number: number;
+  timestamps: Array<number>;
 }
 
 export interface StreamRestartEvent {
-    stream: number;
-    uri: string;
+  stream: number;
+  uri: string;
 }
 export interface FfprobeResult {
-    isSuccess: boolean
-    data: string[]
+  reason?:
+    | 'unavailable'
+    | 'timeout'
+    | 'invalid'
+    | 'no-media'
+    | 'system'
+    | 'cancelled';
+  isSuccess: boolean;
+  data: string[];
 }
 export interface FfmpegStreamLog {
-    isParsed: boolean;
-    frame?: number;
-    fps?: number;
-    size?: number;
-    time?: string;
-    bitrate?: number;
-    dup?: number;
-    drop?: number;
-    speed?: number;
+  isParsed: boolean;
+  frame?: number;
+  fps?: number;
+  size?: number;
+  time?: string;
+  bitrate?: number;
+  dup?: number;
+  drop?: number;
+  speed?: number;
 }
 export interface StreamOptions {
-    isFfmpegLogParse: boolean;
-    ffmpegLogParseInterval: number;
+  isFfmpegLogParse: boolean;
+  ffmpegLogParseInterval: number;
 }

@@ -4,7 +4,8 @@ import { StreamsModule } from '../streams/streams.module';
 import { OptionsModule } from '../options/options.module';
 
 @Module({
-    imports: [StreamsModule, OptionsModule],
-    providers: [SchedulerService]
+  imports: [StreamsModule, OptionsModule],
+  providers: [SchedulerService],
+  exports: [SchedulerService],
 })
-export class ShedulerModule { }
+export class ShedulerModule {}

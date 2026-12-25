@@ -81,6 +81,7 @@
     "users": [
         {
             "username": "admin",
+            "role": "admin",
             "password": "admin"
         }
     ],

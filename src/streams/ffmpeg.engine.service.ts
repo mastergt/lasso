@@ -1,292 +1,409 @@
-import { spawn } from 'child_process';
-import { Stream, Ffmpeg, FfmpegStreamLog, StreamOptions } from './stream.interface';
+import { BadRequestException } from '@nestjs/common';
+import { ChildProcess, spawn } from 'child_process';
+import { ProgressReader } from './progress';
+import { EventEmitter } from 'events';
 import { LoggerService } from '../logger/logger.service';
-import { EventEmitter } from 'stream';
-import * as moment from 'moment';
-import { kill } from 'process';
+import { redact, SafeLogBuffer } from '../logger/redact';
 import { Profile } from '../profiles/profiles.interface';
+import { MediaPolicy } from './media-policy';
 import { ProcessService } from './process.engine.service';
-import { clear } from 'console';
+import { FfmpegStats, Stream, StreamOptions } from './stream.interface';
+
+const RETRIES = [1000, 2000, 4000, 8000, 16000, 32000];
+const STABLE_MS = 60000;
+const PROGRESS_TIMEOUT = 30000;
+
 export class FfmpegEngineService {
-    private prefix = '[FfmpegEngineService]'
-    public stats: Ffmpeg = {
-        restartCount: 0,
+  readonly logPipe = new EventEmitter();
+  readonly lastlog: string[] = [];
+  readonly stats: FfmpegStats = {
+    number: this.params.number,
+    state: 'stopped',
+    desiredRunning: false,
+    isRunning: false,
+    processAlive: false,
+    status: 'Остановлен',
+    currentUri: '',
+    inputNumber: 0,
+    restartCount: 0,
+    frame: 0,
+    errorCount: 0,
+    isAlerted: false,
+  };
+  private readonly prefix = `[FFmpeg:${this.params.number}]`;
+  private child?: ChildProcess;
+  private check?: AbortController;
+  private timer?: NodeJS.Timeout;
+  private stopping?: Promise<boolean>;
+  private generation = 0;
+  private failures = 0;
+  private runningSince?: number;
+  private disposed = false;
+  private config: Stream;
+
+  constructor(
+    private readonly logger: LoggerService,
+    public readonly params: Stream,
+    private profile: Profile,
+    private readonly eventPipe: EventEmitter,
+    public readonly streamOptions: StreamOptions,
+    private readonly mediaPolicy: MediaPolicy = new MediaPolicy(),
+    private readonly outputs = new Set<string>(),
+  ) {
+    this.logPipe.on('log', (log) => {
+      if (this.lastlog.length >= 100) this.lastlog.shift();
+      const safe = redact(log);
+      this.lastlog.push(typeof safe === 'string' ? safe : JSON.stringify(safe));
+    });
+    void this.start();
+  }
+
+  get number() {
+    return this.stats.number;
+  }
+  get uri() {
+    return this.stats.currentUri;
+  }
+  get outputUri() {
+    return this.config?.output;
+  }
+  get inputNumber() {
+    return this.stats.inputNumber;
+  }
+
+  // Настройки команды фиксируются до ручного рестарта. Доступность URI меняется независимо.
+  private snapshot(stream: Stream, profile: Profile) {
+    this.config = structuredClone(stream);
+    this.profile = structuredClone(profile);
+  }
+
+  private state(state: FfmpegStats['state'], status: string) {
+    Object.assign(this.stats, {
+      state,
+      status,
+      isRunning: state === 'running',
+    });
+  }
+
+  private cancel() {
+    this.generation++;
+    clearTimeout(this.timer);
+    this.check?.abort();
+    this.check = undefined;
+  }
+
+  private active(id: number) {
+    return (
+      !this.disposed && this.stats.desiredRunning && id === this.generation
+    );
+  }
+
+  onCycle() {
+    if (!this.stats.desiredRunning || !this.uri) return;
+    if (this.hasBackup()) this.markBroken();
+  }
+
+  private hasBackup() {
+    return this.config.inputs.some(
+      (i) => i.isActive && i.uri !== this.uri && !this.broken(i.uri),
+    );
+  }
+
+  private broken(uri: string) {
+    return (
+      this.params.inputs.find((i) => i.uri === uri) ??
+      this.config.inputs.find((i) => i.uri === uri)
+    )?.isBroken;
+  }
+
+  private markBroken() {
+    for (const input of [...this.config.inputs, ...this.params.inputs]) {
+      if (input.uri === this.uri) input.isBroken = true;
+    }
+    this.eventPipe.emit('brokenStreamInput', {
+      number: this.number,
+      uri: this.uri,
+    });
+  }
+
+  async start() {
+    if (
+      this.disposed ||
+      (this.stats.desiredRunning && this.stats.state !== 'error')
+    )
+      return;
+    await this.restart();
+  }
+
+  async restart(stream = this.params, profile = this.profile) {
+    if (this.disposed) return;
+    this.cancel();
+    const id = this.generation;
+    this.stats.desiredRunning = true;
+    this.failures = this.stats.restartCount = 0;
+    this.snapshot(stream, profile);
+    // Параллельные команды ждут одного close. Продолжает только последняя.
+    if (this.child || this.stopping) {
+      if (!(await this.terminate()) || !this.active(id)) return;
+    }
+    await this.launch(id);
+  }
+
+  async stop(): Promise<boolean> {
+    this.stats.desiredRunning = false;
+    this.cancel();
+    return this.terminate();
+  }
+
+  async dispose(): Promise<boolean> {
+    this.disposed = true;
+    this.logPipe.emit('dispose');
+    this.logPipe.removeAllListeners();
+    return this.stop();
+  }
+
+  private terminate(): Promise<boolean> {
+    if (this.stopping) return this.stopping;
+    const child = this.child;
+    if (!child) {
+      this.state('stopped', 'Остановлен');
+      return Promise.resolve(true);
+    }
+    this.state('stopping', 'Останавливается');
+    this.stopping = new Promise<boolean>((resolve) => {
+      let timeout: NodeJS.Timeout;
+      const closed = () => {
+        clearTimeout(timeout);
+        resolve(true);
+      };
+      child.once('close', closed);
+      const send = (signal: NodeJS.Signals) => {
+        try {
+          if (!child.kill(signal))
+            this.logger.warn(`Не отправлен ${signal}`, this.prefix);
+        } catch (error) {
+          this.logger.error(error, this.prefix);
+        }
+      };
+      timeout = setTimeout(() => {
+        timeout = setTimeout(() => {
+          child.off('close', closed);
+          // До реального close сохраняем владение процессом и запрещаем второй запуск.
+          this.state('error', 'Не подтверждена остановка FFmpeg');
+          this.logger.error(this.stats.status, this.prefix);
+          resolve(false);
+        }, 1000);
+        send('SIGKILL');
+      }, 3000);
+      send('SIGTERM');
+    }).finally(() => {
+      this.stopping = undefined;
+    });
+    return this.stopping;
+  }
+
+  private async launch(id: number) {
+    if (!this.active(id) || this.child) return;
+    this.state('starting', 'Запускается...');
+    this.stats.currentUri = '';
+    this.stats.inputNumber = 0;
+    try {
+      const input = this.config.inputs
+        .filter((i) => i.isActive && !this.broken(i.uri))
+        .sort((a, b) => a.priority - b.priority)[0];
+      if (!input) {
+        this.state('waiting', 'Нет источника');
+        this.timer = setTimeout(() => void this.launch(id), 60000);
+        return;
+      }
+      const command = this.mediaPolicy.command(this.profile.command);
+      const args = this.mediaPolicy.arguments(
+        this.profile,
+        input.uri,
+        this.config.output,
+      );
+      this.check = new AbortController();
+      const busy = await new ProcessService().collect(
+        this.config.output,
+        this.check.signal,
+      );
+      if (!this.active(id)) return;
+      this.check = undefined;
+      const output = this.config.output;
+      if (busy || this.outputs.has(output)) {
+        this.state('error', 'Выход уже занят FFmpeg');
+        return;
+      }
+      const child = spawn(command, args, {
+        shell: false,
+        stdio: ['ignore', 'pipe', 'pipe', 'pipe'],
+      });
+      this.outputs.add(output);
+      this.child = child;
+      this.runningSince = undefined;
+      Object.assign(this.stats, {
+        currentUri: input.uri,
+        inputNumber: input.priority,
+        pid: child.pid,
+        processAlive: Boolean(child.pid),
+        lastStartTime: Math.floor(Date.now() / 1000),
         frame: 0,
-        errorCount: 0,
-        isAlerted: false
-    } as Ffmpeg
-    private stream: any;
-    private c: any;
-    private waitBetweenRestart: number = 1000;
-    private currentUri: string;
-    private _inputNumber: number = 0;
-    private _timeoutLog;
-    public readonly events = new EventEmitter();
-    public lastlog: string[] = [];
-    private counter: number = 0;
-    constructor(
-        private readonly logger: LoggerService,
-        public readonly params: Stream,
-        private readonly profile: Profile,
-        private readonly analyserPipe: EventEmitter, // сюда -> льём данные о событиях на потоке. Пока - всё.
-        public readonly streamOptions: StreamOptions
-    ) {
-
-        this.start()
-        this.prefix = this.prefix + `[${params.name}]`
-        this.events.on('log', log => {
-            if (this.lastlog.length > 100) {
-                this.lastlog.shift();
-            }
-            this.lastlog.push(log);
-        })
-        // При обнаружении циклических рестартов - пробуем сменить источник.Или хотя бы - замедлить скорость запросов.
-        this.analyserPipe.on('cycleRestart', data => {
-            if (this.params.number == data.stream) {
-                this.logger.debug(`cycle restart detected on this stream! ${data.stream}`, this.prefix, '[constructor]');
-                let otherInputs = this.params.inputs.filter(stream => stream.uri != this.currentUri).sort((a, b) => a.priority - b.priority);;
-                if (otherInputs.length == 0) {
-                    this.logger.info(`no another sources for stream ${this.params.number}`, this.prefix, '[cycleRestart]');
-                    this.waitBetweenRestart = 10000; // Увеличиваем время между попытками до 10 секунд.
-                } else {
-                    let currentStream = this.params.inputs.find(input => input.uri == this.currentUri);
-                    this.analyserPipe.emit('updateStream', { stream: data.stream, uri: this.currentUri, isBroken: true });
-                    currentStream.isBroken = true;
-                    this.analyserPipe.emit('streamUpdate', { stream: this.params.number, uri: this.currentUri })
-                }
-
-                /**
-                 *  далее, тут может быть принято решение о переходе на другой поток.
-                 *  И опционально: 
-                 *      - через сколько рестартов (секунд) считать поток нерабочим
-                 *      - возвращаться ли обратно на первичный поток после его восстановления. Если не возвращаться, то система будет 
-                 *  со временем выходить на самый стабильный поток.
-                 *      - если да, то через какое время.
-                 *      
-                 * Также нужно реазизовать чекера, который раз в N времени будет проверять сломанные потоки,
-                 * а также раз в M времени - резервные потоки.
-                 */
-
-            }
-        })
+        outTimeUs: 0,
+        lastProgressTime: undefined,
+      });
+      this.observe(child, id, output);
+    } catch (error) {
+      if (!this.active(id)) return;
+      this.logger.error(error, this.prefix);
+      this.failure('Ошибка проверки выхода или запуска FFmpeg');
+      if (error instanceof BadRequestException) {
+        this.state('error', 'Ошибка конфигурации FFmpeg');
+      } else {
+        this.retry(id);
+      }
     }
-    public get uri() {
-        return this.currentUri
-    }
-    public get inputNumber() {
-        return this._inputNumber
-    }
-    private async recovery() {
-        this.logger.warn(`recovery stream ${this.params.name}`, this.prefix, '[recovery]')
-        await new Promise(f => setTimeout(f, this.waitBetweenRestart));
-        this.analyserPipe.emit('restart', { stream: this.stats.number, uri: this.currentUri })
-        this.stats.restartCount++;
-        this.start()
-    }
-    public async start() {
-        this.logger.info(`start stream ${this.params.name}`, this.prefix, '[start]')
-        // стартовый "гандикап" - т.е. сначала логи ffmpeg не анализируем. Пусть "прокашляется".
-        this.counter = -50;
-        this.stats.isAlerted = false;
-        this.params.isActive = true;
-        let isOutputAvail = await this.checkIfOutputAvail(this.params.output);
-        if (!isOutputAvail) {
-            this.logger.error(`dublicate ffmpeg process for output ${this.params.output}`);
-            // Вот тут бы доработать.... Подумать что делать с существующем процессом.
-            return this.stop();
-        }
-        if (!this.stats) this.stats = {} as Ffmpeg
-        this.stats.number = this.params.number;
-        this.stats.lastStartTime = moment().unix();
-        this.stream = null;
-        this.c = new AbortController();
-        const { signal } = this.c;
-        let filteredInputs = this.params.inputs.filter(el => el.isActive && !el.isBroken).sort((a, b) => a.priority - b.priority);
-        if (filteredInputs.length == 0) {
-            this.logger.warn(`no avail input! Cant start streaming`, this.prefix, '[start]');
-            return;
-        }
-        this.currentUri = filteredInputs[0].uri;
-        this._inputNumber = filteredInputs[0].priority;
-        let command = 'ffmpeg';
-        if (this.profile.command) command = this.profile.command;
-        this.stream = spawn(command, this.paramsParser(this.profile.params, [filteredInputs[0].uri, this.params.output]), {
-            signal,
-            shell: true
-        })
-        this.logger.debug(`start ffmpeg with pid ${this.stream.pid}`, this.prefix);
-        if (this.stream) if (this.stream.pid) {
-            this.stats.pid = this.stream.pid + 1;
-        }
-        this.heartbeat();
-        // В этом обновлении - пока отключить. Потом - подумать.
-        // this.rearmTimeout();
+  }
 
+  private retry(id: number) {
+    if (!this.active(id)) return;
+    if (this.failures >= RETRIES.length) {
+      this.state(
+        'error',
+        'Лимит перезапусков исчерпан. Требуется ручной рестарт',
+      );
+      return;
     }
-    /**
-     * Внимание! Согласно документации spawn создает свой процесс, а запущенный внутри него с опцией shell: true - 
-     * создаёт свой. Согласно документации spawn.kill()  убивает лишь первичный процесс spawn, а вторичный работает и дальше.
-     * опция detach - не помогает.
-     * Пока за основу взял то, что spawn создает процесс ffmpeg как pid самого процесса spawn +1.
-     * Потому и вызываю обычный kill с параметром pid+1;
-     * В будущем, возможно, потребуется дополнительные проверки, прежде чем убивать процесс.
-     * @returns 
-     */
-    public async stop() {
-        return new Promise(resolve => {
-            this.params.isActive = false;
-            if (!this.stream) {
-                this.logger.warn(`stream already killed`, this.prefix);
-                return;
-            }
-            let timeout = setTimeout(() => {
-                this.logger.error(`something was wrong! not received sigkill`, this.prefix, this.params.number);
-                return resolve(true)
-            }, 3000)
-            try {
-                process.kill(this.stats.pid);
-                this.stream.kill('SIGKILL');
-                this.stream = null;
-                this.events.once('close', data => {
-                    this.logger.info(`stream properly closed`, this.prefix, this.params.number);
-                    clearTimeout(timeout);
-                    return resolve(true)
-                })
-            } catch (error) {
-                this.logger.error(error, this.prefix, '[stop]');
-                return resolve(true)
-            }
+    const delay = RETRIES[this.failures++];
+    this.state('waiting', `Повторный запуск через ${delay / 1000} с`);
+    this.timer = setTimeout(() => {
+      if (!this.active(id)) return;
+      this.stats.restartCount++;
+      this.eventPipe.emit('restart', { stream: this.number, uri: this.uri });
+      void this.launch(id);
+    }, delay);
+  }
 
+  private failure(message: string) {
+    this.stats.errorCount++;
+    this.stats.isAlerted = true;
+    this.stats.lastError = message;
+    this.logPipe.emit('log', message);
+  }
 
+  private async stalled(child: ChildProcess, id: number) {
+    if (!this.active(id) || this.child !== child) return;
+    const next = ++this.generation;
+    this.failure(
+      this.stats.isRunning
+        ? 'Вещание зависло: 30 с без прогресса'
+        : 'Нет прогресса за 30 с после запуска',
+    );
+    // Без резерва сохраняем ограниченные повторы даже при отключённом FFprobe.
+    if (this.hasBackup()) this.markBroken();
+    if (this.active(next) && (await this.terminate()) && this.active(next))
+      this.retry(next);
+  }
 
-        })
-
-    }
-    public async restart() {
-        this.logger.info(`manual restart stream ${this.params.number}`, this.prefix, '[restart]')
-        await this.stop();
-        this.stats.restartCount = 0;
-        await this.start();
-    }
-    private heartbeat() {
-        if (!this.stream) {
-            this.logger.warn(`cant start stream heartbeat! ${this.params.name}`, this.prefix, '[heartbeat]');
-        }
-        this.stream.stdout.on("data", data => {
-            this.logger.debug(`stdout: ${data}`, this.prefix);
-            this.events.emit('log', data.toString())
-        });
-
-        this.stream.stderr.on("data", data => {
-            this.counter++;
-            // Т.к. на каждый тик - высокая загрузка CPU, то сделать обработку лога черезстрочной. Раз в N строк.
-            if (this.streamOptions.isFfmpegLogParse)
-                if (this.counter == this.streamOptions.ffmpegLogParseInterval) {
-                    this.counter = 0;
-                    let parsedData = this.ffmpegWorkParser(data);
-                    this.logger.trace(parsedData, this.prefix, '[stream.stderr]');
-                    if (!parsedData.isParsed) {
-                        this.stats.errorCount++;
-                        if (this.stats.errorCount >= 2) this.alerter('many errors', data);
-                    } else {
-                        // this.stats.errorCount = 0;
-                        if (this.stats.frame == parsedData.frame) {
-                            this.alerter(`no increment frames.`, data);
-                        }
-                    }
-                }
-            // Сделать этот анализ опциональным. Грузит ЦП.
-            // this.ffmpegWorkParser(data);
-            // this.logger.trace(`stderr: ${data}`, this.prefix);
-            // Пока - отключено.
-            // this.rearmTimeout();
-            this.stats.isRunning = true;
-            this.events.emit('log', data.toString())
-        });
-
-        this.stream.on("error", error => {
-            this.logger.error(`error: ${error.message}`, this.prefix);
-            this.events.emit('log', error.toString())
-        });
-
-        this.stream.on("close", code => {
-            this.logger.fatal(`child process exited with code ${code}`, this.prefix);
-            this.stats.isRunning = false;
-            this.stats.lastStopTime = moment().unix();
-            this.events.emit('log', { name: this.params.name, number: this.params.number, log: 'close' })
-            this.events.emit('close', true);
-            if (this.params.isActive) this.recovery()
-        });
-    }
-    private rearmTimeout() {
-        if (this._timeoutLog) clearTimeout(this._timeoutLog);
-        this._timeoutLog = setTimeout(() => this.timeoutStream, 30000);
-
-    }
-    // Действие, которое происходит тогда, когда ffmpeg слишком долги ничего не выдаёт в лог.
-    private timeoutStream() {
-        this.logger.warn(`time fired!`, this.prefix);
-        this.events.emit('log', `timeout for stream ${this.currentUri}`);
-        this.recovery()
-    }
-    private paramsParser(params: any[], vars: any[]) {
-        let parsedArr = []
-        for (let param of params) {
-            if (/^{{.*}}$/.test(param)) {
-                parsedArr.push(vars.shift())
-                this.logger.warn(param, this.prefix)
-                if (!param) {
-                    this.logger.error(`missmatch param length`, this.prefix, '[paramsParser]')
-                }
-            } else parsedArr.push(param)
-        }
-        return parsedArr;
-    }
-
-
-    private ffmpegWorkParser(str: string) {
-        let data: FfmpegStreamLog = { isParsed: false };
-        if (!str) return;
-        str = String(str);
-        let regex = /\s*(frame)=\s*(\d*)\s*(fps)=\s*(\d*)\s*(q)=(\d*\.\d*)\s*(size)=\s*(\d*)(\D*)\s*(time)=(\d\d:\d\d:\d\d).*(bitrate)=(\d*)\D*\d*(\D*)\s(dup)=(\d*)\s(\D*)=(\d*)\s(speed)=\s*(\d*.*)x/;
-        let arr = str.match(regex);
-        if (!arr) return data;
-        if (arr.length == 0) {
-            this.logger.warn(`cant parse ffmpeg log. ${str}`, this.prefix, '[ffmpegWorkParser]');
-            return data
-        } else if (/^frame/.test(arr[1])) {
-            data.isParsed = true;
-            data.frame = Number(arr[2]);
-            data.fps = Number(arr[4]);
-            data.size = Number(arr[8]);
-            data.time = arr[11];
-            data.bitrate = Number(arr[13]);
-            data.dup = Number(arr[16]);
-            data.drop = Number(arr[18]);
-            data.speed = Number(arr[20]);
-            return data;
-        }
-    }
-    private async delay(ms: number) {
-        return new Promise(resolve => setTimeout(resolve, ms));
-    }
-    private async checkIfOutputAvail(uri: string): Promise<boolean> {
-        let obj = new ProcessService(this.logger)
-        let data: string = await obj.collect(uri)
-        if (/ffmpeg/.test(data)) {
-            this.logger.trace(data, this.prefix, '[checkIfOutputAvail]');
-            this.logger.warn(`process with same output already exist!`, this.prefix, '[checkIfOutputAvail]')
-            return false
-        }
-
-        return true;
-    }
-    /**
-     * Срабатывает, если вычислено, что с потоком что-то не так.
-     */
-    private alerter(message: string, data: string) {
-        this.logger.warn(`${this.params.name} maybe  need to restart. ${message}`, this.prefix);
-        this.logger.error(data, this.prefix, '[alerter]');
-        this.stats.isAlerted = true;
-    }
+  private observe(child: ChildProcess, id: number, output: string) {
+    const log = (line: string) => this.logPipe.emit('log', line);
+    const stdout = new SafeLogBuffer(log);
+    const stderr = new SafeLogBuffer(log);
+    let counter = 0;
+    const current = () =>
+      this.child === child && this.active(id) && !this.stopping;
+    const out = (data: Buffer) => {
+      if (current()) stdout.write(data);
+    };
+    const err = (data: Buffer) => {
+      if (current()) stderr.write(data);
+    };
+    const arm = () => {
+      clearTimeout(this.timer);
+      this.timer = setTimeout(() => {
+        this.stalled(child, id).catch((error) =>
+          this.logger.error(error, this.prefix),
+        );
+      }, PROGRESS_TIMEOUT);
+    };
+    const progress = new ProgressReader((frame, time) => {
+      if (!current() || !this.stats.processAlive) return;
+      if (frame <= this.stats.frame && time <= this.stats.outTimeUs) return;
+      this.stats.frame = Math.max(frame, this.stats.frame);
+      this.stats.outTimeUs = Math.max(time, this.stats.outTimeUs);
+      this.stats.lastProgressTime = Math.floor(Date.now() / 1000);
+      this.stats.errorCount = 0;
+      this.stats.isAlerted = false;
+      delete this.stats.lastError;
+      if (this.stats.state === 'starting') {
+        this.runningSince = Date.now();
+        this.state('running', 'Работает');
+      }
+      if (Date.now() - this.runningSince >= STABLE_MS) this.failures = 0;
+      arm();
+      if (
+        this.streamOptions.isFfmpegLogParse &&
+        ++counter >= this.streamOptions.ffmpegLogParseInterval
+      ) {
+        counter = 0;
+        log(`frame=${this.stats.frame} out_time_us=${this.stats.outTimeUs}`);
+      }
+    });
+    const readProgress = (data: Buffer) => progress.write(data);
+    const pipe = child.stdio?.[3];
+    const pipeError = () => {
+      if (current())
+        this.logger.warn('Ошибка канала прогресса FFmpeg', this.prefix);
+    };
+    pipe?.on('data', readProgress);
+    pipe?.on('error', pipeError);
+    arm();
+    child.stdout?.on('data', out);
+    child.stderr?.on('data', err);
+    const onError = (error: Error) => {
+      if (current()) this.logger.error(error, this.prefix);
+    };
+    child.on('error', onError);
+    const exited = () => {
+      if (this.child === child) {
+        this.stats.processAlive = false;
+        this.stats.isRunning = false;
+      }
+    };
+    child.once('exit', exited);
+    child.once('close', (code) => {
+      this.outputs.delete(output);
+      child.off('exit', exited);
+      pipe?.off('data', readProgress);
+      pipe?.off('error', pipeError);
+      child.off('error', onError);
+      child.stdout?.off('data', out);
+      child.stderr?.off('data', err);
+      if (this.child !== child) return;
+      const recover = current();
+      exited();
+      this.child = undefined;
+      clearTimeout(this.timer);
+      delete this.stats.pid;
+      this.stats.lastStopTime = Math.floor(Date.now() / 1000);
+      this.state('stopped', 'Остановлен');
+      stdout.flush();
+      stderr.flush();
+      this.logPipe.emit('close', true);
+      if (!recover || !this.active(id)) return;
+      this.failure(
+        child.pid
+          ? 'Неожиданное завершение FFmpeg'
+          : 'Не удалось запустить FFmpeg',
+      );
+      if (!child.pid) {
+        this.state(
+          'error',
+          'Не удалось запустить FFmpeg. Проверьте исполняемый файл',
+        );
+        return;
+      }
+      if (code === 8 && this.hasBackup()) this.markBroken();
+      this.retry(id);
+    });
+  }
 }

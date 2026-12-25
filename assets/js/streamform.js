@@ -7,7 +7,6 @@ $(document).ready(function () {
 
     }
     inputs.forEach(el => {
-        console.log(el)
         addEmptyInput(el)
     })
     addEmptyInput({}, true)
@@ -56,9 +55,9 @@ function recalculateInputNumbers() {
 function switchInputUriStatus() {
     let input = $(this).parent().parent().find("input")
     if ($(this).is(":checked")) {
-        $(input[0]).prop('readonly', false)
+        $(input[1]).prop('readonly', false)
     } else {
-        $(input[0]).prop('readonly', true)
+        $(input[1]).prop('readonly', true)
     }
 }
 
@@ -100,7 +99,7 @@ function inputChangeText() {
     let rootEl = $(motherEl).parent();
     let lastRootEl = $(rootEl).children().last();
     if (lastRootEl.is(motherEl)) {
-        let index = recalculateInputNumbers()
         addEmptyInput({}, true)
+        recalculateInputNumbers()
     }
 }

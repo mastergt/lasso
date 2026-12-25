@@ -9,19 +9,21 @@ import { ProfilesModule } from './profiles/profiles.module';
 import { OptionsModule } from './options/options.module';
 import { StatsModule } from './stats/stats.module';
 import { ShedulerModule } from './scheduler/scheduler.module';
+import { EventsModule } from './events/events.module';
 
 @Module({
-    imports: [
-        StreamsModule,
-        LoggerModule,
-        ConfigModule,
-        DbModule,
-        WebModule,
-        AuthModule,
-        ProfilesModule,
-        OptionsModule,
-        StatsModule,
-        ShedulerModule
-    ]
+  imports: [
+    StreamsModule,
+    LoggerModule,
+    ConfigModule,
+    DbModule,
+    WebModule,
+    AuthModule,
+    ProfilesModule,
+    OptionsModule,
+    StatsModule,
+    ShedulerModule,
+    EventsModule,
+  ],
 })
-export class AppModule { }
+export class AppModule {}

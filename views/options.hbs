@@ -11,14 +11,15 @@
             Управление конфигурацией
         </div>
         <div class="card-body">
-            <form class="row g-3" enctype="multipart/form-data" method="POST" action="upload/config">
+            <p>Перед импортом остановите потоки. Файл JSON до 2 МиБ заменит настройки, потоки, профили и пользователей. Активные потоки из файла запустятся автоматически.</p>
+            <form class="row g-3" enctype="multipart/form-data" method="POST" action="/upload/config" id="uploadConfigForm">
                 <div class="col-auto">
                     <label for="staticEmail2" class="visually-hidden">Восстановить из архива</label>
                     <input type="text" readonly class="form-control-plaintext" id="staticEmail2"
                         value="Восстановить из архива">
                 </div>
                 <div class="col-auto">
-                    <input class="form-control" type="file" id="formFile" name="file">
+                    <input class="form-control" type="file" id="formFile" name="file" accept=".json,application/json" required>
                 </div>
                 <div class="col-auto">
                     <button type="submit" class="btn btn-primary mb-3">Восстановить</button>
@@ -45,7 +46,7 @@
     </div>
     <hr>
     <div class="row">
-        <p>Анализ логов ffmpeg с интервалом(строк):</p>
+        <p>Выводить в лог каждый N-й отчёт о продвижении FFmpeg. Контроль вещания работает всегда.</p>
         <div class="col-2">
             <div class="input-group mb-3">
                 <div class="input-group-text">
@@ -59,7 +60,7 @@
     </div>
     <hr>
     <div class="row">
-        <p>Проверка неиспользуемых(резервных) потоков (inputs). Раз в N минут:</p>
+        <p>Проверка включённых резервных источников FFprobe. Пауза между проходами в минутах (1–86400):</p>
         <div class="col-2">
             <div class="input-group mb-3">
                 <div class="input-group-text">
@@ -67,7 +68,7 @@
                         aria-label="Checkbox for following text input">
                 </div>
                 <input type="number" class="form-control" aria-label="Text input with checkbox"
-                    id="ffprobeCheckInterval">
+                    id="ffprobeCheckInterval" min="1" max="86400" step="1" value="1">
                 <button class="btn btn-primary" type="button" id="ffprobeCheckButton" hidden="hidden">сохранить</button>
             </div>
         </div>

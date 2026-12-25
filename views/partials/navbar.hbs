@@ -16,7 +16,10 @@
     <div class="navbar-nav">
         <div class="container-fluid">
             <div class="nav-item ms-auto">
-                <a class="nav-link ms-auto" href="/auth/logout">Выйти</a>
+                <form action="/auth/logout" method="POST">
+                    <input type="hidden" name="_csrf" value="{{csrfToken}}">
+                    <button type="submit" class="nav-link ms-auto border-0 bg-transparent">Выйти</button>
+                </form>
             </div>
         </div>
     </div>

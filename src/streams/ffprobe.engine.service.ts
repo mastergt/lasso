@@ -1,74 +1,99 @@
-import { spawn } from 'child_process';
-const { exec } = require('node:child_process');
-import { Stream, Ffmpeg, FfprobeResult } from './stream.interface';
+import { execFile } from 'child_process';
+import { FfprobeResult } from './stream.interface';
 import { LoggerService } from '../logger/logger.service';
 import { EventEmitter } from 'stream';
-import * as moment from 'moment';
-const controller = new AbortController();
-const { signal } = controller;
-import { ProcessService } from './process.engine.service'
-/**
- * Задача данного класса - проверять переденные URL на предмет наличия потока.
- */
+import { MediaPolicy } from './media-policy';
+
+function failed(reason: FfprobeResult['reason']): FfprobeResult {
+  return { isSuccess: false, data: [], reason };
+}
+
+function parseProbe(stdout: string): FfprobeResult {
+  try {
+    const streams = JSON.parse(stdout)?.streams;
+    if (!Array.isArray(streams)) return failed('invalid');
+    const data: string[] = [];
+    for (const stream of streams) {
+      if (
+        !['audio', 'video'].includes(stream?.codec_type) ||
+        stream.disposition?.attached_pic
+      )
+        continue;
+      if (
+        typeof stream.codec_name !== 'string' ||
+        !/^[a-z0-9_]+$/i.test(stream.codec_name) ||
+        stream.codec_name === 'unknown'
+      )
+        continue;
+      data.push(`${stream.codec_type}: ${stream.codec_name}`);
+    }
+    return data.length ? { isSuccess: true, data } : failed('no-media');
+  } catch {
+    return failed('invalid');
+  }
+}
+
 export class FfprobeEngineService {
-    private prefix = '[FfprobeEngineService]'
-    private ffprocess: any;
-    private pid: number;
-    public readonly events = new EventEmitter();
-    constructor(
-        private readonly logger: LoggerService,
-        public readonly uri: string,
+  public readonly events = new EventEmitter();
 
-    ) {
-        this.start()
-    }
+  constructor(
+    private readonly logger: LoggerService,
+    public readonly uri: string,
+    private readonly mediaPolicy: MediaPolicy = new MediaPolicy(),
+    private readonly signal?: AbortSignal,
+  ) {
+    // Дать вызывающему коду установить finish-listener до синхронной ошибки.
+    queueMicrotask(() => this.start());
+  }
 
-    public async start() {
-        this.logger.info(`start probe uri: ${this.uri}`, this.prefix, '[start]')
-        this.ffprocess = exec(`ffprobe -hide_banner -timeout 5000000 ${this.uri}`, {
-            signal,
-            timeout: 30000,
-            killSignal: 'SIGKILL'
-        }, (error, stdout, stderr) => this.collector(error, stdout, stderr));
-        this.pid = this.ffprocess.pid + 1;
+  public start(): void {
+    if (this.signal?.aborted) {
+      this.events.emit('finish', failed('cancelled'));
+      return;
     }
-    /**
-     * Внимание! Согласно документации spawn создает свой процесс, а запущенный внутри него с опцией shell: true - 
-     * создаёт свой. Согласно документации spawn.kill()  убивает лишь первичный процесс spawn, а вторичный работает и дальше.
-     * опция detach - не помогает.
-     * Пока за основу взял то, что spawn создает процесс ffmpeg как pid самого процесса spawn +1.
-     * Потому и вызываю обычный kill с параметром pid+1;
-     * В будущем, возможно, потребуется дополнительные проверки, прежде чем убивать процесс.
-     * @returns 
-     */
-    private collector(error, stdout, stderr) {
-        this.ffprobeWorkParser(stderr.toString());
-
-    }
-    private async ffprobeWorkParser(data: string) {
-        let arr = data.split(/\n/);
-        let result: FfprobeResult = { isSuccess: false, data: [] }
-        arr.forEach(el => {
-            if (/Stream/.test(el)) {
-                result.isSuccess = true;
-                result.data.push(el)
-            }
+    try {
+      // При abort execFile может вызвать callback до закрытия процесса.
+      // Слот очереди освобождаем только после close.
+      let waitForClose = false;
+      let pending: FfprobeResult;
+      const child = execFile(
+        'ffprobe',
+        this.mediaPolicy.probeArguments(this.uri),
+        {
+          signal: this.signal,
+          shell: false,
+          timeout: 30000,
+          killSignal: 'SIGKILL',
+          maxBuffer: 1024 * 1024,
+        },
+        (error, stdout) => {
+          let result: FfprobeResult;
+          if (this.signal?.aborted) result = failed('cancelled');
+          else if (!error) result = parseProbe(stdout);
+          else if (error.killed || error.signal === 'SIGKILL')
+            result = failed('timeout');
+          else
+            result = failed(
+              typeof error.code === 'number' ? 'unavailable' : 'system',
+            );
+          if (result.reason && result.reason !== 'cancelled')
+            this.logger.warn(
+              `FFprobe: ${result.reason}`,
+              '[FfprobeEngineService]',
+            );
+          if (waitForClose) pending = result;
+          else this.events.emit('finish', result);
+        },
+      );
+      if (child?.pid) {
+        waitForClose = true;
+        child.once('close', () => {
+          waitForClose = false;
+          if (pending) this.events.emit('finish', pending);
         });
-        this.events.emit('finish', result);
-        try {
-            // Вот тут бы проверку на предмет существования процесса.
-            //TEST
-            let obj = new ProcessService(this.logger)
-            let data: string = await obj.collect(String(this.pid))
-            if (/ffprobe/.test(data)) {
-                this.logger.warn(`need to kill ffprobe process!`)
-                process.kill(this.pid);
-            }
-            this.logger.trace(data, this.prefix, '[ffprobeWorkParser]');
-
-        } catch (error) {
-            this.logger.debug(error, this.prefix);
-        }
-
+      }
+    } catch {
+      this.events.emit('finish', failed('system'));
     }
+  }
 }

@@ -8,6 +8,8 @@ logs
 log
 *.log
 *.log.*
+commands.jsonl
+commands.jsonl.1
 npm-debug.log*
 pnpm-debug.log*
 yarn-debug.log*
@@ -17,6 +19,9 @@ lerna-debug.log*
 # OS
 .DS_Store
 db.json
+/db.json.*.bak
+/db.json.*.tmp
+db.hashed.json
 # Tests
 /coverage
 /.nyc_output

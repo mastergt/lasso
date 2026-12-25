@@ -17,44 +17,61 @@ $('#startButton').click(function () {
 
 $('#restartButton').click(function () {
     let number = getUrlParameter('number');
-    let answer = confirm(`рестарт потока ${number}. Уверены?`)
+    let answer = confirm(`Перезапустить поток ${number} с сохранёнными настройками? Вещание кратковременно прервётся.`)
     if (!answer) return;
+    $('#restartButton').prop('disabled', true);
     $.ajax({
         url: 'restart',
         type: 'PUT',
         contentType: 'application/json',
         data: JSON.stringify({ number: number }),
-        success: function (data) {
+        error: function (xhr) {
+            alert(xhr.responseJSON?.message || 'Не удалось перезапустить поток. Проверьте его состояние.');
+        },
+        complete: function () {
+            $('#restartButton').prop('disabled', false);
         }
     });
-    setTimeout(() => {
-        stopReceiveLog()
-        startReceiveLog()
-    }, 3000);
 });
 var socket;
 function startReceiveLog() {
-    socket = io();
+    if (socket) return;
+    // У начального GET polling в том же origin браузер может пропустить Origin.
+    const client = socket = io({
+        transports: ['websocket'],
+        auth: { csrfToken: document.querySelector('meta[name="csrf-token"]').content }
+    });
     let number = $('#numberId').val();
     if (!number) number = getUrlParameter('number');
-    socket.emit('stream', { number: number });
-    socket.on('log', function (data) {
+    client.on('connect', () => client.emit('stream', { number }));
+    client.on('log', function (data) {
         let len = $('#logs').children().length
-        if (len > 100) $("#logs").find("p:last").remove();
-        $('#logs').prepend('<p>' + data + '</p>')
-        socket.emit('streamKeepalive', { number: number });
+        if (len >= 100) $("#logs").find("p:last").remove();
+        $('#logs').prepend($('<p>').text(String(data)))
     });
-    socket.on('error', console.error.bind(console));
-    socket.on('message', console.log.bind(console));
-    const beforeUnloadListener = (event) => {
-        console.warn(`LEAVE PAGE`)
-        if (socket) socket.disconnect()
+    const failed = message => {
+        if (socket !== client) return;
+        stopReceiveLog();
+        $('#stopButton').hide();
+        $('#startButton').show();
+        $('#logs').prepend($('<p>').text(message));
     };
-    window.addEventListener("beforeunload", beforeUnloadListener);
+    client.on('streamError', failed);
+    client.on('connect_error', error => failed(error.message === 'Unauthorized'
+        ? 'Сервер отклонил подключение к журналу. Обновите страницу, войдите заново и проверьте allowedOrigins.'
+        : 'Не удалось установить WebSocket-соединение. Проверьте сеть и проксирование /socket.io/.'));
+    client.on('disconnect', reason => {
+        if (reason === 'io server disconnect') failed('Подключение закрыто сервером. Проверьте сессию.');
+    });
 }
 function stopReceiveLog() {
-    if (socket) socket.disconnect();
+    if (!socket) return;
+    const client = socket;
+    socket = null;
+    client.removeAllListeners();
+    client.disconnect();
 }
+window.addEventListener('pagehide', stopReceiveLog);
 var getUrlParameter = function getUrlParameter(sParam) {
     var sPageURL = window.location.search.substring(1),
         sURLVariables = sPageURL.split('&'),
@@ -75,31 +92,26 @@ startReceiveLog();
 
 // ========== Модальное окно планировщика переключения источника =======
 $('#shedulerSave').click(function () {
-    console.log(`click!`)
     let uri = $('#_modalUriId').val();
-    console.log(uri)
-    let time = $('#_modalTimeId').val();
-    console.log(time)
-
+    const time = new Date($('#_modalTimeId').val());
     let number = $('#_numberId').val();
-    console.log(number);
-    let firstFlap = false;
-    if ($('#_firstFlapId').is(":checked")) {
-        firstFlap = true;
-    }
-    console.log(firstFlap);
+    const firstFlap = $('#_firstFlapId').is(":checked");
+    if (!firstFlap && !(time.getTime() > Date.now())) return alert('Выберите будущую дату и время');
+    $(this).prop('disabled', true);
     $.ajax({
         url: 'sheduler/create',
+        type: 'POST',
         data: {
             number: number,
             uri: uri,
             isFlap: firstFlap,
-            time: time
+            time: firstFlap ? '' : time.toISOString()
         },
         success: function () {
-            console.log(`request success`)
-            $('#switchModal').modal('hide');
+            location.reload();
         },
+        error: xhr => alert(xhr.responseJSON?.message || 'Не удалось сохранить задание'),
+        complete: () => $(this).prop('disabled', false),
         dataType: 'json'
     });
 
@@ -108,8 +120,18 @@ $('#shedulerSave').click(function () {
 // Перенос данных в модальное окно.
 $('button[name="shedule"]').click(buttonClickUp)
 function buttonClickUp() {
-    console.log(`open modal!`)
-    let uri = $(this).parent().prev().prev().prev().prev().val();
-    console.log(uri)
-    $('#_modalUriId').val(uri)
+    $('#_numberId').val(this.dataset.number);
+    $('#_modalUriId').val(this.dataset.uri);
+    $('#_firstFlapId').prop('checked', false);
+    $('#_modalTimeId').val('');
 }
+$('button[name="cancelSwitch"]').click(function () {
+    $(this).prop('disabled', true);
+    $.ajax({
+        url: 'sheduler/cancel', type: 'POST',
+        data: { number: this.dataset.number, uri: this.dataset.uri, time: this.dataset.at },
+        success: () => location.reload(),
+        complete: () => $(this).prop('disabled', false),
+        error: xhr => alert(xhr.responseJSON?.message || 'Не удалось отменить задание')
+    });
+});

@@ -4,6 +4,8 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="csrf-token" content="{{csrfToken}}">
+    <script src="/js/security.js" defer></script>
     <title>Авторизация Lasso</title>
 
     <link rel="canonical" href="https://getbootstrap.com/docs/5.0/examples/sign-in/">
@@ -38,9 +40,13 @@
 
     <main class="form-signin">
         <form action="/auth/login" method="POST">
+            <input type="hidden" name="_csrf" value="{{csrfToken}}">
             <img class="mb-4" src="/img/lasso.png" alt="" width="240" height="240">
             <h1 class="h3 mb-3 fw-normal">Лассо transcode</h1>
             <h1 class="h3 mb-3 fw-normal">Вход в систему</h1>
+            {{#if oidcError}}
+            <div class="alert alert-danger" role="alert">{{oidcError}}</div>
+            {{/if}}
             {{#if error}}
             <div class="alert alert-danger" role="alert">
                 Неверный пользователь или пароль.
@@ -58,8 +64,13 @@
 
 
             <button class="w-100 btn btn-lg btn-primary" type="submit">Войти</button>
-            <p class="mt-5 mb-3 text-muted">&copy; 2025</p>
         </form>
+        {{#if zitadelEnabled}}
+        <form action="/auth/zitadel" method="POST" class="mt-3">
+            <input type="hidden" name="_csrf" value="{{csrfToken}}">
+            <button type="submit" class="w-100 btn btn-lg btn-outline-primary">Войти через ZITADEL</button>
+        </form>
+        {{/if}}
     </main>
 
 

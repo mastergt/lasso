@@ -5,16 +5,8 @@ import { LoggerConfig } from './logger.config';
 import { NestLogger } from './nest.logger';
 @Global()
 @Module({
-    imports: [
-        ConfigModule
-    ],
-    providers: [
-        LoggerConfig,
-        LoggerService,
-        NestLogger
-    ],
-    exports: [
-        LoggerService
-    ],
+  imports: [ConfigModule],
+  providers: [LoggerConfig, LoggerService, NestLogger],
+  exports: [LoggerService],
 })
-export class LoggerModule { }
+export class LoggerModule {}

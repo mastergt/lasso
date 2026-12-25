@@ -21,6 +21,7 @@
                 <form action="/streams/create" method="POST">
                     {{else}}
                     <form action="/streams/edit" method="POST" class="d-inline">
+                        <p class="alert alert-info">Чтобы применить изменения источников, выхода или профиля к работающему потоку, сохраните их и выберите «Инфо» → «Рестарт потока».</p>
                         {{/if}}
 
                         <div class="mb-3">
@@ -79,12 +80,7 @@
                     {{else}}
                     <form class="d-inline" action="/streams/clone/start" method="POST">
                         <input type="hidden" name="number" id="_numberId" value="{{this.stream.number}}">
-                        <input type="hidden" name="name" id="_nameId" value="{{this.stream.name}}">
-                        <input type="hidden" name="ffmpegProfile" id="_ffmpegProfile"
-                            value="{{this.stream.ffmpegProfile}}">
-                        <input type="hidden" name="input" id="_inputId" value="{{this.stream.input}}">
-                        <input type="hidden" name="output" id="_outputId" value="{{this.stream.output}}">
-                        <button type="submit" class="btn btn-success">Клонировать</button>
+                        <button type="submit" class="btn btn-success">Клонировать сохранённый поток</button>
                     </form>
                     {{/if}}
             </div>
