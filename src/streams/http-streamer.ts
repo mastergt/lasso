@@ -5,15 +5,19 @@ import {
   Logger,
   Optional,
 } from '@nestjs/common';
-import {
-  createServer,
-  Server,
-  IncomingMessage,
-  ServerResponse,
-} from 'node:http';
+import { IncomingMessage, ServerResponse } from 'node:http';
 import { DbService } from '../db/db.service';
 import { ConfigService } from '../config/config.service';
-import { defaults, HttpSettings, validateHttp } from './http-settings';
+import {
+  defaults,
+  HttpSettings,
+  validateHttp,
+  bindings,
+  authority,
+  listenConfig,
+  sameBindings,
+} from './http-settings';
+import { HttpListeners } from './http-listeners';
 import { TsChannel } from './ts-channel';
 import { RustHttp } from './rust-http';
 import { MediaCore, CoreHttp, Snapshot } from './media-core';
@@ -22,7 +26,16 @@ import { MediaCore, CoreHttp, Snapshot } from './media-core';
 export class HttpStreamer {
   private readonly channels = new Map<number, TsChannel>();
   private readonly log = new Logger(HttpStreamer.name);
-  private server?: Server;
+  private readonly listeners = new HttpListeners((req, res) =>
+    this.handle(req, res),
+  );
+  private coreFamilies?: string[];
+  private retryListenersAt = 0;
+  private get families() {
+    if (!this.running) return [];
+    if (this.core?.path) return this.coreFamilies ?? ['ipv4'];
+    return this.rust?.families ?? this.listeners.families;
+  }
   private rust?: RustHttp;
   private staging?: RustHttp;
   private retry?: NodeJS.Timeout;
@@ -36,7 +49,7 @@ export class HttpStreamer {
     return this.core?.path ? this.coreReports : this.rust?.reports;
   }
   private get running() {
-    return !!(this.server || this.rust || this.started);
+    return !!(this.rust || this.started);
   }
   private active: HttpSettings = defaults;
   private networks = validateHttp(defaults);
@@ -66,6 +79,7 @@ export class HttpStreamer {
   }
   onModuleDestroy() {
     this.closing = true;
+    this.listeners.destroy();
     if (this.core?.path) this.core.web = undefined;
     this.staging?.close();
     clearInterval(this.timer);
@@ -105,6 +119,7 @@ export class HttpStreamer {
     }
   };
   private coreStatus(http: CoreHttp) {
+    this.coreFamilies = http.families;
     this.coreDropped = http.dropped;
     if (http.settings) this.active = http.settings;
     this.started = http.started;
@@ -115,6 +130,21 @@ export class HttpStreamer {
     if (settings) this.check(settings);
     this.syncing = true;
     try {
+      // Older cores ignore mode and would silently expose an IPv6-only service on IPv4.
+      if (
+        settings &&
+        (settings.mode === 'dual' ||
+          settings.mode === 'ipv6' ||
+          settings.access.allowedNetworks.some((network) =>
+            network.includes(':'),
+          ))
+      ) {
+        const snapshot = await this.core.call<Snapshot>({ op: 'status' });
+        if (!Array.isArray(snapshot.http?.families))
+          throw new ConflictException(
+            'Для IPv6 обновите lasso-core и lasso-http.',
+          );
+      }
       const result = await this.core.call<CoreHttp>({
         op: 'http',
         action,
@@ -171,10 +201,12 @@ export class HttpStreamer {
     this.channels.delete(id);
   }
   async endpoint() {
-    const { host, port, publicUrl } = this.running
-      ? this.active
-      : await this.saved();
-    return { host, port, publicUrl, started: this.running };
+    const settings = this.running ? this.active : await this.saved();
+    return {
+      ...listenConfig(settings),
+      publicUrl: settings.publicUrl,
+      started: this.running,
+    };
   }
   live(id: number) {
     const ch = this.channels.get(id);
@@ -184,8 +216,8 @@ export class HttpStreamer {
       receiving: report?.receiving ?? !!ch?.receiving,
       clients: report?.clients.length ?? ch?.clients.size ?? 0,
       started: this.running,
-      host: this.active.host,
-      port: this.active.port,
+      ...listenConfig(this.active),
+      families: this.families,
       publicUrl: this.active.publicUrl,
     };
   }
@@ -205,9 +237,7 @@ export class HttpStreamer {
     this.retry = undefined;
     const exited = this.rust?.close();
     this.rust = undefined;
-    this.server?.close();
-    this.server?.closeAllConnections();
-    this.server = undefined;
+    this.listeners.stop();
     this.started = 0;
     for (const channel of this.channels.values()) channel.close();
     return exited;
@@ -218,6 +248,21 @@ export class HttpStreamer {
   private tick() {
     if (this.useRust) return this.rust?.tick();
     const now = Date.now();
+    if (
+      this.started &&
+      now >= this.retryListenersAt &&
+      this.listeners.families.length < bindings(this.active).length
+    ) {
+      this.retryListenersAt = now + 3000;
+      void this.db.mutations
+        .run(async () => {
+          if (this.started && !this.closing)
+            await this.listeners.apply(this.active);
+        })
+        .catch(() =>
+          this.log.warn('HTTP: повторное открытие сокета не удалось'),
+        );
+    }
     let total = 0;
     for (const channel of this.channels.values()) {
       channel.tick(this.active, now);
@@ -249,7 +294,7 @@ export class HttpStreamer {
       let text = '#EXTM3U\n';
       const base =
         this.active.publicUrl ||
-        `http://${req.socket.localAddress}:${this.active.port}`;
+        `http://${authority(req.socket.localAddress, this.active.port)}`;
       for (const ch of this.channels.values()) {
         text += `#EXTINF:-1,${ch.name.replace(/[\r\n]/g, ' ')}\n${base}${ch.path}\n`;
       }
@@ -302,13 +347,19 @@ export class HttpStreamer {
       this.stop();
     } else if (
       this.rust &&
-      this.active.host === s.host &&
-      this.active.port === s.port
+      this.active.port === s.port &&
+      bindings(this.active).some((a) =>
+        bindings(s).some((b) => a.host === b.host),
+      )
     ) {
-      await save?.();
-      this.active = s;
       try {
         await this.rust.configure(s);
+        try {
+          await save?.();
+        } catch (error) {
+          await this.rust.configure(this.active);
+          throw error;
+        }
       } catch {
         throw new ConflictException(
           'Не удалось применить настройки lasso-http',
@@ -331,7 +382,9 @@ export class HttpStreamer {
         await next.configure(s);
       } catch (error) {
         next.close();
-        this.error = `Не удалось открыть ${s.host}:${s.port}. Проверьте lasso-http, адрес и порт.`;
+        this.error = `Не удалось открыть ${bindings(s)
+          .map((b) => authority(b.host, s.port))
+          .join(', ')}. Проверьте lasso-http, адрес и порт.`;
         throw new ConflictException(this.error, { cause: error });
       } finally {
         this.staging = undefined;
@@ -346,49 +399,13 @@ export class HttpStreamer {
   private async apply(s: HttpSettings, save?: () => Promise<void>) {
     const networks = this.check(s);
     if (this.useRust) return this.applyRust(s, save);
-    if (
-      s.enabled &&
-      (!this.server ||
-        s.host !== this.active.host ||
-        s.port !== this.active.port)
-    ) {
-      // Занятый адрес не должен обрывать действующие соединения.
-      const next = createServer((req, res) => {
-        if (this.server !== next) {
-          res.writeHead(503, { Connection: 'close' });
-          res.end();
-          return;
-        }
-        this.handle(req, res);
-      });
-      next.headersTimeout = 10000;
-      next.requestTimeout = 15000;
-      try {
-        await new Promise<void>((resolve, reject) => {
-          next.once('error', reject);
-          next.listen(s.port, s.host, () => {
-            next.off('error', reject);
-            resolve();
-          });
-        });
-      } catch {
-        this.error = `Не удалось открыть ${s.host}:${s.port}. Проверьте адрес и доступность порта.`;
-        throw new ConflictException(this.error);
-      }
-      next.on('error', () => this.log.error('Ошибка HTTP-сервера вещания'));
-      try {
-        await save?.();
-      } catch (error) {
-        next.close();
-        next.closeAllConnections();
-        throw error;
-      }
-      this.stop();
-      this.server = next;
-      this.started = Date.now();
+    if (s.enabled) {
+      await this.listeners.apply(s, save);
+      if (!this.started || !sameBindings(s, this.active))
+        this.started = Date.now();
     } else {
       await save?.();
-      if (!s.enabled) this.stop();
+      this.stop();
     }
     this.networks = networks;
     this.active = s;
@@ -413,8 +430,7 @@ export class HttpStreamer {
           action === 'save'
             ? {
                 ...settings,
-                host: previous.host,
-                port: previous.port,
+                ...listenConfig(previous),
                 enabled: previous.enabled,
               }
             : settings;
@@ -435,9 +451,12 @@ export class HttpStreamer {
         };
         if (action === 'save') {
           // Применяем лимиты и ACL сразу, смена адреса — по подтверждению.
-          const { host, port } = this.active;
           await this.apply(
-            { ...settings, host, port, enabled: this.running || !!this.retry },
+            {
+              ...settings,
+              ...listenConfig(this.active),
+              enabled: this.running || !!this.retry,
+            },
             save,
           );
           return;
@@ -447,12 +466,7 @@ export class HttpStreamer {
         const saved = await this.saved();
         if (!saved.enabled)
           throw new BadRequestException('Сначала включите HTTP-вещание');
-        if (
-          this.running &&
-          this.active.host === saved.host &&
-          this.active.port === saved.port
-        )
-          await this.stop();
+        if (this.running && sameBindings(this.active, saved)) await this.stop();
         await this.apply(saved);
       } else if (action === 'stop') await this.stop();
       else throw new BadRequestException();
@@ -460,7 +474,6 @@ export class HttpStreamer {
   }
   async status() {
     const settings = await this.saved();
-    const { host, port } = this.active;
     return {
       settings,
       engine: this.core?.path
@@ -470,8 +483,8 @@ export class HttpStreamer {
           : 'Node.js',
       droppedBytes: this.rust?.dropped ?? this.coreDropped,
       publicUrl: this.active.publicUrl,
-      host,
-      port,
+      ...listenConfig(this.active),
+      families: this.families,
       started: this.started,
       error: this.error,
       recovery: this.recovery,
@@ -479,8 +492,7 @@ export class HttpStreamer {
       calendarError: this.calendarError,
       pending:
         settings.enabled !== this.running ||
-        (settings.enabled &&
-          (host !== settings.host || port !== settings.port)),
+        (settings.enabled && !sameBindings(settings, this.active)),
       channels: Array.from(this.channels, ([number, ch]) => {
         const report = this.reports?.get(number);
         return {

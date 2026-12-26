@@ -20,7 +20,7 @@ struct Worker {
     child: Child,
     tx: mpsc::Sender<Vec<u8>>,
     report: Rc<RefCell<(Instant, Value)>>,
-    ack: Rc<RefCell<Option<oneshot::Sender<()>>>>,
+    ack: Rc<RefCell<Option<oneshot::Sender<bool>>>>,
     started: u64,
 }
 impl Drop for Worker {
@@ -42,27 +42,23 @@ impl Worker {
             .try_send(frame(0, &serde_json::to_vec(&msg)?))
             .map_err(|_| invalid())
     }
-    fn configure(&self, s: &Value) -> io::Result<oneshot::Receiver<()>> {
+    fn configure(&self, s: &Value) -> io::Result<oneshot::Receiver<bool>> {
         let (tx, rx) = oneshot::channel();
         self.ack.replace(Some(tx));
         self.send(json!({"op":"configure","settings":s,"seq":1}))?;
         Ok(rx)
     }
     async fn bind(s: &Value) -> io::Result<Self> {
-        let host = s["host"]
-            .as_str()
-            .ok_or_else(invalid)?
-            .parse::<std::net::Ipv4Addr>()
-            .map_err(|_| invalid())?;
-        let port = s["port"]
-            .as_u64()
-            .filter(|v| (1..=65535).contains(v))
-            .ok_or_else(invalid)?;
+        let hosts = bindings::addresses(s)?
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+            .join(",");
         let (local, remote) = std::os::unix::net::UnixStream::pair()?;
         local.set_nonblocking(true)?;
         let (reader, mut writer) = UnixStream::from_std(local)?.into_split();
         let mut cmd = Command::new(std::env::current_exe()?.with_file_name("lasso-http"));
-        cmd.arg(format!("{host}:{port}"))
+        cmd.arg(hosts)
             .stdin(OwnedFd::from(remote.try_clone()?))
             .stdout(OwnedFd::from(remote))
             .stderr(Stdio::null());
@@ -72,7 +68,10 @@ impl Worker {
         let child = cmd.spawn()?;
         drop(cmd);
         let (tx, mut rx) = mpsc::channel::<Vec<u8>>(320);
-        let report = Rc::new(RefCell::new((Instant::now(), json!([]))));
+        let report = Rc::new(RefCell::new((
+            Instant::now(),
+            json!({"channels":[],"families":[]}),
+        )));
         let ack = Rc::new(RefCell::new(None));
         let worker = Self {
             child,
@@ -103,13 +102,16 @@ impl Worker {
         });
         tokio::task::spawn_local(async move {
             while let Ok(Some(line)) = lines.next_line().await {
-                if let Ok(mut msg) = serde_json::from_str::<Value>(&line) {
+                if let Ok(msg) = serde_json::from_str::<Value>(&line) {
                     if msg["seq"] == 1 {
+                        if msg["families"].is_array() {
+                            report.borrow_mut().1["families"] = msg["families"].clone();
+                        }
                         if let Some(tx) = ack.take() {
-                            let _ = tx.send(());
+                            let _ = tx.send(msg["ok"] != false);
                         }
                     } else if msg["channels"].is_array() {
-                        report.replace((Instant::now(), msg["channels"].take()));
+                        report.replace((Instant::now(), msg));
                     }
                 }
             }
@@ -123,13 +125,15 @@ impl Http {
     }
     pub fn status(&self) -> Value {
         let mut channels = json!([]);
+        let mut families = json!([]);
         if let Some(w) = &self.worker {
             let report = w.report.borrow();
             if report.0.elapsed() < Duration::from_secs(4) {
-                channels = report.1.clone()
+                channels = report.1["channels"].clone();
+                families = report.1["families"].clone();
             }
         }
-        json!({"settings":self.settings,"started":self.worker.as_ref().map_or(0,|w|w.started),"channels":channels,"retry":self.retry.is_some(),"dropped":self.dropped})
+        json!({"settings":self.settings,"started":self.worker.as_ref().map_or(0,|w|w.started),"channels":channels,"families":families,"retry":self.retry.is_some(),"dropped":self.dropped})
     }
     pub fn control(&mut self, msg: Value) {
         if self.worker.as_ref().is_some_and(|w| w.send(msg).is_err()) {
@@ -180,7 +184,7 @@ pub async fn restore(state: &Shared, entry: &Value) {
         state.borrow_mut().web.failed();
     }
 }
-async fn confirm(rx: oneshot::Receiver<()>) -> io::Result<()> {
+async fn confirm(rx: oneshot::Receiver<bool>) -> io::Result<bool> {
     timeout(Duration::from_secs(4), rx)
         .await?
         .map_err(|_| invalid())
@@ -204,12 +208,14 @@ pub async fn change(state: &Shared, req: &Value) -> io::Result<Value> {
     if s["enabled"] != true {
         return Err(invalid());
     }
+    let requested = bindings::addresses(s)?;
     let same = state
         .borrow()
         .web
         .settings
         .as_ref()
-        .is_some_and(|old| old["host"] == s["host"] && old["port"] == s["port"]);
+        .and_then(|old| bindings::addresses(old).ok())
+        .is_some_and(|old| old.iter().any(|a| requested.contains(a)));
     if same && action == "restart" {
         state.borrow_mut().web.failed()
     }
@@ -233,11 +239,15 @@ pub async fn change(state: &Shared, req: &Value) -> io::Result<Value> {
             .ok_or_else(invalid)?
             .configure(s)?
     };
-    if let Err(e) = confirm(rx).await {
-        if staged.is_none() {
-            state.borrow_mut().web.failed()
+    match confirm(rx).await {
+        Ok(true) => {}
+        Ok(false) => return Err(invalid()),
+        Err(e) => {
+            if staged.is_none() {
+                state.borrow_mut().web.failed()
+            }
+            return Err(e);
         }
-        return Err(e);
     }
     let web = &mut state.borrow_mut().web;
     if let Some(w) = staged.take() {

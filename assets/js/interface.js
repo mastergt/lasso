@@ -1,4 +1,13 @@
 (() => {
+  window.httpBases = ({ mode, host, host6, port, publicUrl, families }) => {
+    if (publicUrl) return [publicUrl];
+    const hosts = [];
+    if (mode !== 'ipv6' && (!families || families.includes('ipv4')) && !(host === '0.0.0.0' && location.hostname.includes(':')))
+      hosts.push(host === '0.0.0.0' ? location.hostname : host);
+    if (mode !== 'ipv4' && host6 && (!families || families.includes('ipv6')) && !(host6 === '::' && /^[\d.]+$/.test(location.hostname)))
+      hosts.push(host6 === '::' ? location.hostname : `[${host6}]`);
+    return [...new Set(hosts)].map(address => `http://${address}:${port}`);
+  };
   const root = document.documentElement;
   const preference = matchMedia('(prefers-color-scheme: dark)');
   const key = 'lasso.theme';

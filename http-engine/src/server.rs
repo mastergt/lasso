@@ -1,12 +1,12 @@
 use crate::{ring::Ring, Command, Message};
-use ipnet::Ipv4Net;
+use ipnet::IpNet;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{
     cell::RefCell,
     collections::BTreeMap,
     io,
-    net::Ipv4Addr,
+    net::{IpAddr, SocketAddr},
     rc::Rc,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
@@ -41,7 +41,8 @@ struct Playlist {
     path: String,
 }
 struct Client {
-    ip: Ipv4Addr,
+    ip: IpAddr,
+    local: SocketAddr,
     since: u64,
     start: Instant,
     bytes: u64,
@@ -68,7 +69,8 @@ impl Channel {
 #[derive(Default)]
 pub struct State {
     settings: Settings,
-    networks: Vec<Ipv4Net>,
+    networks: Vec<IpNet>,
+    addresses: Vec<SocketAddr>,
     channels: BTreeMap<u64, Channel>,
     next: u64,
     sample: Option<Instant>,
@@ -78,10 +80,11 @@ impl State {
     pub fn shared() -> Shared {
         Shared::default()
     }
-    fn allowed(&self, ip: Ipv4Addr) -> bool {
-        !self.settings.access.enabled || self.networks.iter().any(|net| net.contains(&ip))
+    fn allowed(&self, ip: IpAddr) -> bool {
+        ip == ip.to_canonical()
+            && (!self.settings.access.enabled || self.networks.iter().any(|net| net.contains(&ip)))
     }
-    pub fn configure(&mut self, s: Settings) -> io::Result<()> {
+    pub fn configure(&mut self, s: Settings, addresses: Vec<SocketAddr>) -> io::Result<()> {
         if !s.public_url.is_empty() {
             let origin = s
                 .public_url
@@ -102,9 +105,9 @@ impl State {
             .iter()
             .map(|n| {
                 if n.contains('/') {
-                    n.parse::<Ipv4Net>().ok()
+                    n.parse::<IpNet>().ok()
                 } else {
-                    n.parse::<Ipv4Addr>().ok().map(Ipv4Net::from)
+                    n.parse::<IpAddr>().ok().map(IpNet::from)
                 }
                 .ok_or(io::ErrorKind::InvalidInput)
             })
@@ -113,7 +116,8 @@ impl State {
         for ch in self.channels.values_mut() {
             let mut left = s.max_clients_per_stream;
             ch.clients.retain(|_, c| {
-                if total == 0
+                if !matches_local(&addresses, c.local)
+                    || total == 0
                     || left == 0
                     || (s.access.enabled && !self.networks.iter().any(|n| n.contains(&c.ip)))
                 {
@@ -124,6 +128,7 @@ impl State {
                 true
             });
         }
+        self.addresses = addresses;
         self.settings = s;
         Ok(())
     }
@@ -193,14 +198,21 @@ enum Reply {
     Playlist(String),
     Live(u64, u64, oneshot::Receiver<()>),
 }
+fn matches_local(addresses: &[SocketAddr], local: SocketAddr) -> bool {
+    addresses.iter().any(|a| {
+        a.port() == local.port()
+            && a.is_ipv4() == local.is_ipv4()
+            && (a.ip().is_unspecified() || a.ip() == local.ip())
+    })
+}
 fn route(
     s: &mut State,
-    ip: Ipv4Addr,
+    ip: IpAddr,
     local: std::net::SocketAddr,
     method: &str,
     path: &str,
 ) -> Reply {
-    if !s.allowed(ip) {
+    if !matches_local(&s.addresses, local) || !s.allowed(ip) {
         return Reply::Error("403 Forbidden");
     }
     if method != "GET" {
@@ -237,6 +249,7 @@ fn route(
         s.next,
         Client {
             ip,
+            local,
             since: SystemTime::now()
                 .duration_since(UNIX_EPOCH)
                 .unwrap_or_default()
@@ -250,9 +263,7 @@ fn route(
     Reply::Live(id, s.next, rx)
 }
 async fn request(socket: &mut TcpStream, state: &Shared) -> io::Result<Reply> {
-    let std::net::IpAddr::V4(ip) = socket.peer_addr()?.ip() else {
-        return Ok(Reply::Error("403 Forbidden"));
-    };
+    let ip = socket.peer_addr()?.ip();
     let mut buf = vec![0; 16384];
     let mut n = 0;
     loop {
@@ -282,6 +293,7 @@ async fn request(socket: &mut TcpStream, state: &Shared) -> io::Result<Reply> {
         }
     }
 }
+
 const HEAD: &str =
     "HTTP/1.1 200 OK\r\nConnection: close\r\nCache-Control: no-store\r\nContent-Type: ";
 pub async fn serve(mut socket: TcpStream, state: Shared) -> io::Result<()> {
@@ -364,5 +376,51 @@ async fn stream(
         } else {
             notify.notified().await
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn mixed_acl_playlist_and_shared_limit() {
+        let mut state = State::default();
+        let v4: SocketAddr = "127.0.0.1:8080".parse().unwrap();
+        let v6: SocketAddr = "[2001:db8::1]:8080".parse().unwrap();
+        let settings = Settings {
+            max_clients_total: 1,
+            max_clients_per_stream: 2,
+            client_timeout_sec: 45,
+            access: Access {
+                enabled: true,
+                allowed_networks: vec!["::/0".into(), "127.0.0.1".into()],
+            },
+            playlist: Playlist {
+                enabled: true,
+                path: "/playlist.m3u".into(),
+            },
+            ..Default::default()
+        };
+        state.configure(settings, vec![v4, v6]).unwrap();
+        assert!(!state.allowed("192.0.2.1".parse().unwrap()));
+        assert!(!state.allowed("::ffff:127.0.0.1".parse().unwrap()));
+        state.apply(Message::Control(Command::Open {
+            id: 1,
+            name: "TV".into(),
+            path: "/live/1".into(),
+        }));
+        let Reply::Playlist(body) = route(&mut state, v6.ip(), v6, "GET", "/playlist.m3u") else {
+            panic!()
+        };
+        assert!(body.contains("http://[2001:db8::1]:8080/live/1"));
+        let _client = route(&mut state, v6.ip(), v6, "GET", "/live/1");
+        assert!(matches!(
+            route(&mut state, v4.ip(), v4, "GET", "/live/1"),
+            Reply::Error("503 Service Unavailable")
+        ));
+        assert_eq!(
+            state.report()["channels"][0]["clients"][0]["ip"],
+            "2001:db8::1"
+        );
     }
 }

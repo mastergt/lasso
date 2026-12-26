@@ -1,6 +1,6 @@
 import { ChildProcessWithoutNullStreams, spawn } from 'node:child_process';
 import { resolve } from 'node:path';
-import { HttpSettings } from './http-settings';
+import { HttpSettings, authority, bindings } from './http-settings';
 
 type ChannelReport = {
   id: number;
@@ -26,12 +26,17 @@ export class RustHttp {
   private lastReport = 0;
   reports = new Map<number, ChannelReport>();
   dropped = 0;
+  families: string[] = [];
 
   constructor(private readonly failed: () => void) {}
   async bind(settings: HttpSettings) {
     const child = (this.child = spawn(
       resolve('http-engine/target/release/lasso-http'),
-      [`${settings.host}:${settings.port}`],
+      [
+        bindings(settings)
+          .map((b) => authority(b.host, settings.port))
+          .join(','),
+      ],
       { stdio: 'pipe', env: {} },
     ));
     child.stderr.resume();
@@ -53,9 +58,10 @@ export class RustHttp {
       for (const line of lines) {
         try {
           const row = JSON.parse(line);
+          if (Array.isArray(row.families)) this.families = row.families;
           if (row.ready && this.pending?.seq === 0) this.pending.finish(true);
           else if (this.pending && row.seq === this.pending.seq)
-            this.pending.finish(true);
+            this.pending.finish(row.ok !== false);
           else if (Array.isArray(row.channels)) {
             const reports = new Map<number, ChannelReport>();
             for (const r of row.channels) {

@@ -91,6 +91,7 @@ export function reservePolicy(
 
 type Report = RustHttp['reports'] extends Map<number, infer R> ? R : never;
 export type CoreHttp = {
+  families?: string[];
   dropped: number;
   settings?: HttpSettings;
   started: number;

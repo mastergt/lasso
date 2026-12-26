@@ -79,11 +79,14 @@ async function run() {
     );
     const settings = {
       ...defaults,
+      mode: 'dual',
+      host6: '::1',
       enabled: true,
       port: await port(),
       access: { enabled: true, allowedNetworks: ['127.0.0.1'] },
     };
-    await core.call({ op: 'http', action: 'ensure', settings });
+    const ready = await core.call({ op: 'http', action: 'ensure', settings });
+    assert(ready.families.includes('ipv4'));
     const inputs = [];
     for (const priority of [1, 2]) {
       const uri = `udp://127.0.0.1:${await port(true)}`;
@@ -160,6 +163,14 @@ async function run() {
       for await (const chunk of response.body) bytes += chunk.length;
     })().catch(() => {});
     await until(() => bytes > 10000);
+    await core.call({
+      op: 'http',
+      action: 'apply',
+      settings: { ...settings, mode: 'ipv4' },
+    });
+    const dual = await core.call({ op: 'http', action: 'apply', settings });
+    assert(dual.families.includes('ipv4'));
+    assert.equal((await row()).pid, first);
     core.onModuleDestroy();
     const n = bytes;
     await until(() => bytes > n + 150000);

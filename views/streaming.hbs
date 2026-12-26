@@ -10,6 +10,7 @@
       <button class="btn btn-outline-danger" id="stop" disabled>Остановить HTTP</button>
     </div>
     <div class="mt-2 text-muted" id="summary"></div>
+    <div class="mt-2" id="listeners" aria-label="Состояние сетевых протоколов"></div>
   </div></div>
   <div id="pending" class="alert alert-warning" hidden>Есть неприменённые настройки. Чтобы применить их, нажмите «Сохранить и применить».</div>
   <div id="error" class="alert alert-danger" role="alert" hidden></div>
@@ -27,8 +28,16 @@
       <section id="broadcast" class="tab-pane active">
         <label class="mb-3"><input type="checkbox" id="enabled"> Включить HTTP-вещание</label>
         <div class="row g-3">
+          <label class="col-md-6">Режим вещания для всех каналов *
+            <select class="form-select" id="mode">
+              <option value="ipv4">Только IPv4</option>
+              <option value="ipv6">Только IPv6</option>
+              <option value="dual">Dual Stack · IPv4 + IPv6</option>
+            </select>
+          </label>
+          <label class="col-md-6">Общий порт *<input class="form-control" id="port" type="number" min="1" max="65535" required></label>
           <label class="col-md-6">IPv4 для прослушивания *<input class="form-control" id="host" required></label>
-          <label class="col-md-6">Порт *<input class="form-control" id="port" type="number" min="1" max="65535" required></label>
+          <label class="col-md-6">IPv6 для прослушивания *<input class="form-control" id="host6" placeholder="::1" required></label>
           <div class="col-12">
             <label for="publicUrl">Публичный адрес для ссылок и M3U</label>
             <input class="form-control" id="publicUrl" placeholder="http.stream.example.ru" aria-describedby="publicUrlHelp" spellcheck="false">
@@ -39,11 +48,11 @@
           <label class="col-md-6">Клиентов на канал<input class="form-control" id="maxClientsPerStream" type="number" min="1" max="1000" required></label>
           <label class="col-md-6">Клиентов всего<input class="form-control" id="maxClientsTotal" type="number" min="1" max="2000" required></label>
         </div>
-        <p class="form-text">* Изменение IPv4 или порта прослушивания требует перезапуска HTTP-сервера. Публичный адрес применяется при сохранении без перезапуска.</p>
+        <p class="form-text">* «Сохранить и применить» меняет режим, адреса и порт. 0.0.0.0 и :: слушают все интерфейсы соответствующего семейства. ::1 доступен только на сервере. IPv6 указывайте без скобок.</p>
       </section>
       <section id="access" class="tab-pane">
         <label><input id="restricted" type="checkbox"> Разрешить доступ только указанным сетям</label>
-        <label class="d-block mt-3">IPv4 или CIDR — по одному в строке
+        <label class="d-block mt-3">IPv4, IPv6 или сети CIDR — по одному адресу или сети в строке
           <textarea id="networks" class="form-control" rows="5" placeholder="192.168.10.15&#10;10.10.20.0/24"></textarea>
         </label>
         <p class="form-text">Пустой список при включённом ограничении блокирует всех. Проверяется прямой адрес клиента. Ограничение распространяется и на M3U.</p>
@@ -54,7 +63,7 @@
         <p id="playlistUrl"></p>
       </section>
       <section id="connections" class="tab-pane table-responsive">
-        <table class="table table-striped"><thead><tr><th>Канал</th><th>IP</th><th>Подключение</th><th>Секунд</th><th>Мбит/с</th><th>МиБ</th></tr></thead><tbody id="clients"></tbody></table>
+        <table class="table table-striped"><thead><tr><th>Канал</th><th>Протокол</th><th>IP</th><th>Подключение</th><th>Секунд</th><th>Мбит/с</th><th>МиБ</th></tr></thead><tbody id="clients"></tbody></table>
       </section>
     </div>
     <div class="alert alert-warning mt-3" id="warning" hidden></div>

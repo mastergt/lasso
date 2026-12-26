@@ -16,8 +16,8 @@
         const udp = el('udpEnabled'), http = el('httpEnabled');
         const uri = el('outputId'), path = el('httpPath'), preview = el('httpUri');
         const number = el('numberId'), warning = el('restartOutputs');
-        const { host, port } = preview.dataset;
-        const base = preview.dataset.publicUrl || `http://${host === '0.0.0.0' ? location.hostname : host}:${port}`;
+        const [base, other] = window.httpBases(preview.dataset);
+        el('preview6').hidden = !other;
         const selection = () => JSON.stringify([udp.checked && uri.value, http.checked && path.value]);
         const original = selection();
         function refresh() {
@@ -29,8 +29,10 @@
             el('noOutput').hidden = !missing;
             udp.setCustomValidity(missing ? 'Выберите хотя бы один выход' : '');
             path.placeholder = `/live/${number.value || 'номер'}`;
-            preview.value = path.value || number.value ? base + (path.value || path.placeholder) : '';
-            form.querySelector('[data-copy]').disabled = !http.checked || !preview.value || !path.validity.valid;
+            preview.value = base && (path.value || number.value) ? base + (path.value || path.placeholder) : '';
+            if (!base) preview.placeholder = 'Укажите публичный адрес сервера';
+            if (other) el('httpUri6').value = preview.value ? other + (path.value || path.placeholder) : '';
+            form.querySelectorAll('[data-copy]').forEach(b=>b.disabled = !http.checked || !preview.value || !path.validity.valid);
             if (warning) warning.hidden = original === selection();
         }
         form.addEventListener('input', refresh);

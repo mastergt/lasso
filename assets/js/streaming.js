@@ -12,6 +12,8 @@
   function read() {
     return {
       host: el('host').value.trim(),
+      host6: el('host6').value.trim(),
+      mode: el('mode').value,
       publicUrl: el('publicUrl').value.trim(),
       enabled: el('enabled').checked,
       ...Object.fromEntries(numbers.map((k) => [k, el(k).valueAsNumber])),
@@ -25,6 +27,8 @@
   function fill() {
     const s = current.settings;
     el('enabled').checked = s.enabled;
+    el('mode').value = s.mode || 'ipv4';
+    el('host6').value = s.host6 || '::1';
     el('publicUrl').value = s.publicUrl || '';
     for (const k of ['host', ...numbers]) el(k).value = s[k];
     el('restricted').checked = s.access.enabled;
@@ -35,13 +39,16 @@
   }
   function warn() {
     const s = read();
+    el('host').disabled = s.mode === 'ipv6';
+    el('host6').disabled = s.mode === 'ipv4';
     const restart =
       !!current.started !== s.enabled ||
-      (s.enabled && (s.host !== current.host || s.port !== current.port));
+      (s.enabled && (s.mode !== current.mode || (!el('host').disabled && s.host !== current.host) ||
+        (!el('host6').disabled && s.host6 !== current.host6) || s.port !== current.port));
     el('warning').hidden = !restart && s.access.enabled;
     el('warning').textContent =
       (restart
-        ? 'Для смены адреса, порта или состояния потребуется запуск или остановка HTTP. Активные подключения будут разорваны. '
+        ? 'Изменение режима, адресов или порта может прервать HTTP-подключения. '
         : '') +
       (!s.access.enabled
         ? 'Без фильтра IP каналы и плейлист доступны всем, кто может подключиться к порту.'
@@ -57,17 +64,29 @@
   function show(data, reset) {
     current = data;
     if (reset) fill();
-    const { started, host, port, channels, settings } = data;
+    const { started, port, channels, settings, families } = data;
     const clients = channels.flatMap((c) => c.clients);
     const mib = channels.reduce((n, c) => n + c.bytes, 0) / 1048576;
-    const base = data.publicUrl || `http://${host === '0.0.0.0' ? location.hostname : host}:${port}`;
+    const bases = window.httpBases(data);
+    el('listeners').replaceChildren();
+    for (const family of ['ipv4','ipv6']) {
+      if (data.mode !== 'dual' && data.mode !== family) continue;
+      const v6 = family === 'ipv6';
+      const group = clients.filter(c => c.ip.includes(':') === v6);
+      const line = document.createElement('div');
+      const up = families.includes(family);
+      if (started && !up) line.className = 'alarm';
+      const state = !started ? 'Остановлен' : up ? 'Работает' : 'Недоступен · повтор через 3 с';
+      line.textContent = `${v6 ? 'IPv6 ['+data.host6+']' : 'IPv4 '+data.host}:${port} · ${state} · Клиентов: ${group.length} · ${rate(group)} Мбит/с`;
+      el('listeners').append(line);
+    }
     el('state').textContent = started
-      ? `Работает · ${data.engine} · ${host}:${port} · с ${window.lassoTime(started)}${data.droppedBytes ? ' · Пропущено при передаче: '+data.droppedBytes+' Б' : ''}`
+      ? `${families.length ? 'Работает' : 'Нет активных сокетов'} · ${data.engine} · с ${window.lassoTime(started)}${data.droppedBytes ? ' · Пропущено при передаче: '+data.droppedBytes+' Б' : ''}`
       : 'HTTP остановлен';
     el('summary').textContent =
       `Каналов: ${channels.length} · Клиентов: ${clients.length}/${settings.maxClientsTotal} · Выдача: ${rate(clients)} Мбит/с · Буфер: ${mib.toFixed(1)} МиБ`;
     el('playlistUrl').textContent =
-      started && settings.playlist.enabled ? base + settings.playlist.path : '';
+      started && settings.playlist.enabled ? bases.map(base=>base+settings.playlist.path).join(' · ') : '';
     el('pending').hidden = !data.pending;
     const recovery = data.recovery;
     const warnings = [data.error];
@@ -106,14 +125,16 @@
       const tr = row(
         'channels',
         name,
-        `${started ? base : ''}${ch.path}`,
+        started && bases.length ? '' : ch.path,
         ch.clients.length,
         ch.mbps.toFixed(2),
         rate(ch.clients),
       );
-      if (started) {
+      for (const base of started ? bases : []) {
         const cell = tr.cells[1];
-        const url = cell.textContent;
+        const url = base + ch.path;
+        const line = document.createElement('div');
+        line.textContent = url;
         const copy = document.createElement('button');
         copy.type = 'button';
         copy.className = 'btn btn-sm btn-link';
@@ -126,12 +147,14 @@
             window.prompt('Скопируйте адрес канала', url);
           }
         };
-        cell.append(copy);
+        line.append(copy);
+        cell.append(line);
       }
       for (const c of ch.clients)
         row(
           'clients',
           name,
+          c.ip.includes(':') ? 'IPv6' : 'IPv4',
           c.ip,
           window.lassoTime(c.since),
           Math.floor((Date.now() - c.since) / 1000),

@@ -19,6 +19,13 @@
             <input class="form-control" id="httpUri" value="{{httpUrl}}" readonly>
             {{#if isAdmin}}<button type="button" class="btn btn-outline-secondary" data-copy="httpUri">Копировать</button>{{/if}}
         </div>
+        {{#if httpUrl6}}
+        <div class="input-group mt-2">
+            <label class="input-group-text" for="httpUri6">HTTP IPv6</label>
+            <input class="form-control" id="httpUri6" value="{{httpUrl6}}" readonly>
+            {{#if isAdmin}}<button type="button" class="btn btn-outline-secondary" data-copy="httpUri6">Копировать</button>{{/if}}
+        </div>
+        {{/if}}
         <div class="form-text">{{httpState}}{{#if alive}} · Клиентов: {{clients}}{{/if}}</div>
         {{/if}}
     </div>

@@ -1,3 +1,5 @@
+#[path = "../bindings.rs"]
+mod bindings;
 #[path = "../core/calendar.rs"]
 mod calendar;
 #[path = "../core/http.rs"]

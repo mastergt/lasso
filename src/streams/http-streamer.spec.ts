@@ -5,7 +5,13 @@ import { memoryDatabase } from '../../test/support/database';
 import { profileFixture } from '../../test/support/fixtures';
 import { ConfigService } from '../config/config.service';
 import { HttpStreamer } from './http-streamer';
-import { defaults, publicOrigin, validateHttp } from './http-settings';
+import {
+  authority,
+  bindings,
+  defaults,
+  publicOrigin,
+  validateHttp,
+} from './http-settings';
 import { TsChannel } from './ts-channel';
 import { MediaPolicy } from './media-policy';
 
@@ -26,6 +32,38 @@ function client(ch: TsChannel, slow = false) {
 }
 
 describe('MPEG-TS HTTP', () => {
+  it('keeps old configurations IPv4-only and uses separate ACLs', () => {
+    expect(bindings(defaults)).toEqual([{ family: 'ipv4', host: '127.0.0.1' }]);
+    const config = { ...defaults, mode: 'dual' as const, host6: '::1' };
+    expect(bindings(config).map((b) => authority(b.host, config.port))).toEqual(
+      ['127.0.0.1:8080', '[::1]:8080'],
+    );
+    expect(bindings({ ...config, mode: 'ipv6' })).toEqual([
+      { family: 'ipv6', host: '::1' },
+    ]);
+    const acl = (...allowedNetworks: string[]) =>
+      validateHttp({ ...config, access: { enabled: true, allowedNetworks } });
+    expect(acl('::/0').check('127.0.0.1')).toBe(false);
+    expect(acl('0.0.0.0/0').check('::1')).toBe(false);
+    expect(acl('::/0').check('::ffff:127.0.0.1')).toBe(false);
+    const mixed = acl('127.0.0.1', '2001:db8:ffff::/48', '::1');
+    expect(mixed.check('::1')).toBe(true);
+    expect(mixed.check('::2')).toBe(false);
+    expect(mixed.check('2001:db8:ffff::abc')).toBe(true);
+    expect(mixed.check('2001:db8:fffe::1')).toBe(false);
+    expect(mixed.check('127.0.0.1')).toBe(true);
+    for (const bad of [
+      '::1/129',
+      '::/',
+      'fe80::a%lo',
+      '::ffff:127.0.0.1',
+      '::/01',
+      '::/1/1',
+    ])
+      expect(() => acl(bad)).toThrow();
+    for (const host6 of ['127.0.0.1', '::ffff:c000:201', '[::1]', ''])
+      expect(() => validateHttp({ ...config, host6 })).toThrow();
+  });
   it('normalizes the public origin without copying the listening port', () => {
     expect(publicOrigin('http.stream.example.ru')).toBe(
       'http://http.stream.example.ru',

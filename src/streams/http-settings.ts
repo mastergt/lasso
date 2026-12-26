@@ -1,5 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
-import { BlockList, isIPv4 } from 'node:net';
+import { BlockList, isIPv4, isIPv6 } from 'node:net';
 import type { Stream } from './stream.interface';
 import { outputHost } from './output-dns';
 
@@ -35,7 +35,55 @@ export const defaults = {
   access: { enabled: true, allowedNetworks: [] as string[] },
   playlist: { enabled: true, path: '/playlist.m3u' },
 };
-export type HttpSettings = typeof defaults & { publicUrl?: string };
+export type HttpSettings = typeof defaults & {
+  publicUrl?: string;
+  mode?: 'ipv4' | 'ipv6' | 'dual';
+  host6?: string;
+};
+
+export function bindings(s: HttpSettings) {
+  return [
+    ...(s.mode === 'ipv6' ? [] : [{ family: 'ipv4' as const, host: s.host }]),
+    ...(s.mode === 'dual' || s.mode === 'ipv6'
+      ? [{ family: 'ipv6' as const, host: s.host6 }]
+      : []),
+  ];
+}
+export function listenConfig(s: HttpSettings) {
+  return {
+    host: s.host,
+    host6: s.host6 ?? '::1',
+    mode: s.mode ?? 'ipv4',
+    port: s.port,
+  };
+}
+export function sameBindings(a: HttpSettings, b: HttpSettings) {
+  return (
+    a.port === b.port &&
+    JSON.stringify(bindings(a)) === JSON.stringify(bindings(b))
+  );
+}
+export function authority(host: string, port: number) {
+  return `${isIPv6(host) ? `[${host}]` : host}:${port}`;
+}
+function nativeV6(ip: string) {
+  return (
+    isIPv6(ip) &&
+    !ip.includes('%') &&
+    !new URL(`http://[${ip}]`).hostname.startsWith('[::ffff:')
+  );
+}
+
+// Node's BlockList also matches IPv4 against mapped IPv6 ranges, including ::/0.
+class AccessList {
+  readonly v4 = new BlockList();
+  readonly v6 = new BlockList();
+  check(ip: string) {
+    return isIPv4(ip)
+      ? this.v4.check(ip)
+      : nativeV6(ip) && this.v6.check(ip, 'ipv6');
+  }
+}
 
 // Only an origin is published. Channel and playlist paths remain local settings.
 export function publicOrigin(value: string = ''): string {
@@ -61,7 +109,20 @@ export function validateHttp(s: HttpSettings) {
   const fail = (field: string) => {
     throw new BadRequestException(`Неверная настройка HTTP: ${field}`);
   };
-  if (!s || !isIPv4(s.host)) fail('IPv4');
+  if (
+    !s ||
+    (s.mode !== undefined && !['ipv4', 'ipv6', 'dual'].includes(s.mode))
+  )
+    fail('режим IP');
+  if (s.mode !== 'ipv6' && !isIPv4(s.host)) fail('IPv4');
+  if (s.mode === 'ipv6' && !isIPv4(s.host)) s.host = defaults.host;
+  if (s.mode !== undefined && s.mode !== 'ipv4' && !nativeV6(s.host6))
+    fail('IPv6');
+  if (s.host6 !== undefined) {
+    if (nativeV6(s.host6))
+      s.host6 = new URL(`http://[${s.host6}]`).hostname.slice(1, -1);
+    else delete s.host6;
+  }
   if (s.publicUrl !== undefined) s.publicUrl = publicOrigin(s.publicUrl);
   for (const flag of [s.enabled, s.access?.enabled, s.playlist?.enabled])
     if (typeof flag !== 'boolean') fail('переключатель');
@@ -80,19 +141,24 @@ export function validateHttp(s: HttpSettings) {
     !/^\/[\w-]{1,80}\.m3u$/.test(s.playlist.path)
   )
     fail('путь M3U');
-  const list = new BlockList();
+  const list = new AccessList();
   const networks = s.access.allowedNetworks;
   if (!Array.isArray(networks) || networks.length > 256) fail('список сетей');
   for (const network of networks) {
     if (typeof network !== 'string') fail('сеть');
-    const [ip, bits = '32', extra] = network.split('/');
+    const [ip, prefix, extra] = network.split('/');
+    const v4 = isIPv4(ip);
+    const max = v4 ? 32 : 128;
+    const bits = prefix ?? String(max);
     if (
-      !isIPv4(ip) ||
+      (!v4 && !nativeV6(ip)) ||
       extra !== undefined ||
-      !/^(?:[0-9]|[12]\d|3[0-2])$/.test(bits)
+      !/^(0|[1-9]\d{0,2})$/.test(bits) ||
+      Number(bits) > max
     )
-      fail('IPv4/CIDR');
-    list.addSubnet(ip, Number(bits));
+      fail('IPv4/IPv6/CIDR');
+    if (v4) list.v4.addSubnet(ip, Number(bits));
+    else list.v6.addSubnet(ip, Number(bits), 'ipv6');
   }
   return list;
 }

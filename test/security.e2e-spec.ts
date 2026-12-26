@@ -676,6 +676,9 @@ describe('HTTP and WebSocket security with real AuthModule/JWT', () => {
       host: '127.0.0.1',
       port: 8081,
       publicUrl: '',
+      mode: 'dual' as const,
+      host6: '2001:db8::1',
+      families: ['ipv4', 'ipv6'],
       path: '/live/actual',
       clients: 2,
       receiving: true,
@@ -686,6 +689,7 @@ describe('HTTP and WebSocket security with real AuthModule/JWT', () => {
     const { text } = await get().set('Cookie', admin.cookie).expect(200);
     expect(text).toContain('udp://239.1.1.5:1234');
     expect(text).toContain('http://127.0.0.1:8081/live/actual');
+    expect(text).toContain('http://[2001:db8::1]:8081/live/actual');
     live.publicUrl = 'http://http.stream.example.ru';
     await get()
       .set('Cookie', admin.cookie)

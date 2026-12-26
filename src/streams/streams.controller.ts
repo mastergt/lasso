@@ -27,7 +27,7 @@ import { ProfilesService } from '../profiles/profiles.service';
 import { OptionsService } from '../options/options.service';
 import { reserveFor } from '../options/options.interface';
 import { checkbox } from '../db/configuration';
-import { livePath } from './http-settings';
+import { authority, livePath } from './http-settings';
 import { normalizeStreamNumber } from './stream-number';
 
 import { diagnosticId, inputRows } from './input-diagnostics';
@@ -211,10 +211,23 @@ export class StreamsController {
     const live = this.service.liveHttp(stream.number);
     const visible = (uri: string) =>
       req.auth.role === 'admin' ? uri : redactText(uri);
-    const address = live?.started
-      ? live.publicUrl ||
-        `http://${live.host === '0.0.0.0' ? req.hostname : live.host}:${live.port}`
-      : '';
+    const addresses = new Set<string>();
+    if (live?.started) {
+      if (live.publicUrl) addresses.add(live.publicUrl);
+      else
+        for (const family of live.families) {
+          const host = family === 'ipv6' ? live.host6 : live.host;
+          const wildcard = host === '0.0.0.0' || host === '::';
+          const name = wildcard ? req.hostname.replace(/^\[|\]$/g, '') : host;
+          if (
+            wildcard &&
+            (family === 'ipv6' ? /^[\d.]+$/.test(name) : name.includes(':'))
+          )
+            continue;
+          addresses.add(`http://${authority(name, live.port)}`);
+        }
+    }
+    const [address, other] = addresses;
     const registered = live?.started && live.path === path;
     return {
       number: stream.number,
@@ -227,6 +240,7 @@ export class StreamsController {
       output: output ? visible(output) : '',
       dnsOutput: req.auth.role === 'admin' && !!outputHost(output),
       protocol: output?.split(':')[0].toUpperCase(),
+      httpUrl6: path && other ? visible(other + path) : undefined,
       httpUrl: path
         ? address
           ? visible(address + path)
