@@ -15,6 +15,7 @@ import {
   bindings,
   authority,
   listenConfig,
+  publicBase,
   sameBindings,
 } from './http-settings';
 import { HttpListeners } from './http-listeners';
@@ -204,7 +205,7 @@ export class HttpStreamer {
     const settings = this.running ? this.active : await this.saved();
     return {
       ...listenConfig(settings),
-      publicUrl: settings.publicUrl,
+      publicUrl: publicBase(settings),
       started: this.running,
     };
   }
@@ -293,7 +294,7 @@ export class HttpStreamer {
     if (this.active.playlist.enabled && path === this.active.playlist.path) {
       let text = '#EXTM3U\n';
       const base =
-        this.active.publicUrl ||
+        publicBase(this.active) ||
         `http://${authority(req.socket.localAddress, this.active.port)}`;
       for (const ch of this.channels.values()) {
         text += `#EXTINF:-1,${ch.name.replace(/[\r\n]/g, ' ')}\n${base}${ch.path}\n`;
@@ -482,7 +483,7 @@ export class HttpStreamer {
           ? 'Rust'
           : 'Node.js',
       droppedBytes: this.rust?.dropped ?? this.coreDropped,
-      publicUrl: this.active.publicUrl,
+      publicUrl: publicBase(this.active),
       ...listenConfig(this.active),
       families: this.families,
       started: this.started,

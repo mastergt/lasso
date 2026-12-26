@@ -75,7 +75,7 @@ async function run() {
     });
     assert.equal(
       await (await playlist()).text(),
-      '#EXTM3U\n#EXTINF:-1,Новости\nhttp://http.stream.example.ru/live/local\n',
+      `#EXTM3U\n#EXTINF:-1,Новости\nhttp://http.stream.example.ru:${port}/live/local\n`,
     );
     await assert.rejects(
       server.change('apply', { ...saved, port: await listen() }),

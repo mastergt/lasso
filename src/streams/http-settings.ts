@@ -97,12 +97,26 @@ export function publicOrigin(value: string = ''): string {
       (!match[2] || (Number(match[2]) > 0 && Number(match[2]) <= 65535))
     ) {
       const url = /^https?:\/\//i.test(value) ? value : `http://${value}`;
-      if (outputHost(url)) return new URL(url).origin;
+      if (outputHost(url)) {
+        const { protocol, hostname } = new URL(url);
+        // URL.origin strips explicit :80/:443, which may override an internal port.
+        return `${protocol}//${hostname}${match[2] ? ':' + Number(match[2]) : ''}`;
+      }
     }
   }
   throw new BadRequestException(
     'Укажите домен или публичный адрес HTTP(S) без пути, логина и параметров',
   );
+}
+
+export function publicBase({
+  publicUrl,
+  port,
+}: Pick<HttpSettings, 'publicUrl' | 'port'>) {
+  if (!publicUrl) return '';
+  const url = new URL(publicUrl);
+  if (!/:\d+$/.test(publicUrl)) url.port = String(port);
+  return url.origin;
 }
 
 export function validateHttp(s: HttpSettings) {

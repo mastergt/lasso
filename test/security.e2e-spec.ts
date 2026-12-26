@@ -694,7 +694,7 @@ describe('HTTP and WebSocket security with real AuthModule/JWT', () => {
     await get()
       .set('Cookie', admin.cookie)
       .expect(200)
-      .expect(/http:\/\/http\.stream\.example\.ru\/live\/actual/);
+      .expect(/http:\/\/http\.stream\.example\.ru:8081\/live\/actual/);
     expect(text).toContain('Клиентов: 2');
     expect(text).toContain('после перезапуска');
     expect(text).not.toContain(streamFixture().output);

@@ -205,6 +205,19 @@ fn matches_local(addresses: &[SocketAddr], local: SocketAddr) -> bool {
             && (a.ip().is_unspecified() || a.ip() == local.ip())
     })
 }
+fn playlist_base(public: &str, local: SocketAddr) -> String {
+    let Some((scheme, authority)) = public.split_once("://") else {
+        return format!("http://{local}");
+    };
+    let (host, port) = authority
+        .rsplit_once(':')
+        .and_then(|(host, port)| port.parse::<u16>().ok().map(|p| (host, p)))
+        .unwrap_or((authority, local.port()));
+    match (scheme, port) {
+        ("http", 80) | ("https", 443) => format!("{scheme}://{host}"),
+        _ => format!("{scheme}://{host}:{port}"),
+    }
+}
 fn route(
     s: &mut State,
     ip: IpAddr,
@@ -220,11 +233,7 @@ fn route(
     }
     if s.settings.playlist.enabled && path == s.settings.playlist.path {
         let mut text = String::from("#EXTM3U\n");
-        let base = if s.settings.public_url.is_empty() {
-            format!("http://{local}")
-        } else {
-            s.settings.public_url.clone()
-        };
+        let base = playlist_base(&s.settings.public_url, local);
         for ch in s.channels.values() {
             text.push_str(&format!(
                 "#EXTINF:-1,{}\n{base}{}\n",
@@ -382,6 +391,17 @@ async fn stream(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn public_port_overrides_listener() {
+        let local = "[::1]:8080".parse().unwrap();
+        assert_eq!(playlist_base("http://tv.ru", local), "http://tv.ru:8080");
+        assert_eq!(playlist_base("http://tv.ru:80", local), "http://tv.ru");
+        assert_eq!(playlist_base("https://tv.ru:443", local), "https://tv.ru");
+        assert_eq!(
+            playlist_base("http://tv.ru:8888", local),
+            "http://tv.ru:8888"
+        );
+    }
     #[test]
     fn mixed_acl_playlist_and_shared_limit() {
         let mut state = State::default();
