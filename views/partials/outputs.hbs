@@ -4,11 +4,13 @@
         <span>{{state}}</span>
     </div>
     <div class="card-body">
+        {{#if performance}}<p class="form-text mt-0">{{performance}}</p>{{/if}}
         {{#if pending}}<div class="alert alert-warning">Выходы изменены. Новые настройки вступят в силу после перезапуска канала.</div>{{/if}}
         {{#if output}}
         <div class="input-group mb-2">
             <label class="input-group-text" for="outputUri">{{protocol}}</label>
             <input class="form-control" id="outputUri" type="text" value="{{output}}" readonly>
+            {{#if dnsOutput}}<button type="button" class="btn btn-outline-secondary" id="outputDns">Проверить DNS</button>{{/if}}
         </div>
         {{/if}}
         {{#if httpUrl}}

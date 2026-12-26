@@ -31,6 +31,7 @@
     return fields;
   }
   function label(r) {
+    if(r.group==='starting' && r.state==='Инициализация')return r.state;
     if (r.group === 'stopped' || r.group === 'starting') return r.process;
     if (r.process !== 'Работает')
       return r.process === 'Остановлен' ? 'Не запущен' : r.process;

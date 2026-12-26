@@ -3,6 +3,10 @@ import type { Pool } from 'pg';
 import { ConfigService } from '../config/config.service';
 
 export type Point = {
+  video?: number;
+  audio?: number;
+  note?: string;
+  counts?: number[];
   at: number;
   bps: number;
   errors: number;
@@ -14,18 +18,22 @@ export type Incident = { at: number; state: string };
 // Each flush is one atomic statement. Merge partial windows across restarts.
 const save = `WITH input AS (
  SELECT * FROM jsonb_to_recordset($1::jsonb) AS
- x(channel bigint, at bigint, bps bigint, errors bigint, state text, dropped bigint, event boolean)
+ x(channel bigint, at bigint, bps bigint, errors bigint, state text, dropped bigint, event boolean, video bigint,audio bigint,note text)
 ), incidents AS (
  INSERT INTO lasso_incident SELECT channel,to_timestamp(at/1000.0),state FROM input WHERE event
+ UNION ALL SELECT channel,to_timestamp(at/1000.0),note FROM input WHERE note IS NOT NULL
  ON CONFLICT DO NOTHING
 )
-INSERT INTO lasso_quality
+INSERT INTO lasso_quality(channel,bucket,period,samples,bits_sum,errors,bad,dropped,video_sum,audio_sum,track_samples,switches)
  SELECT channel,to_timestamp((at/(period*1000))*period),period,count(*),sum(bps),
- sum(errors),count(*) FILTER(WHERE state <> 'Норма'),sum(dropped)
+ sum(errors),count(*) FILTER(WHERE state NOT IN ('Норма','Инициализация')),sum(dropped),
+ coalesce(sum(video),0),coalesce(sum(audio),0),count(video),count(*) FILTER(WHERE note LIKE 'Смена входа%')
  FROM input CROSS JOIN (VALUES(10),(60)) periods(period) GROUP BY 1,2,3
  ON CONFLICT(channel,period,bucket) DO UPDATE SET
  samples=lasso_quality.samples+excluded.samples,bits_sum=lasso_quality.bits_sum+excluded.bits_sum,
  errors=lasso_quality.errors+excluded.errors,bad=lasso_quality.bad+excluded.bad,
+ video_sum=lasso_quality.video_sum+excluded.video_sum,audio_sum=lasso_quality.audio_sum+excluded.audio_sum,
+ track_samples=lasso_quality.track_samples+excluded.track_samples,switches=lasso_quality.switches+excluded.switches,
  dropped=lasso_quality.dropped+excluded.dropped`;
 
 @Injectable()
@@ -100,6 +108,7 @@ export class QualityHistory {
     try {
       const result = await this.pool.query(
         `SELECT floor(extract(epoch from bucket)/$4)*$4*1000 AS at,
+    sum(video_sum)/nullif(sum(track_samples),0) AS video,sum(audio_sum)/nullif(sum(track_samples),0) AS audio,sum(switches) AS switches,
     sum(bits_sum)/sum(samples) AS bps,sum(errors) errors,sum(bad) bad,sum(dropped) dropped,sum(samples) samples FROM lasso_quality
     WHERE channel=$1 AND period=$2 AND bucket>=now()-$3::interval GROUP BY 1 ORDER BY 1`,
         [

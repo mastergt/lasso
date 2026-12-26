@@ -78,11 +78,19 @@ export class OptionsService {
   async setReserveQuality(value: ReserveQuality) {
     if (!validReserveQuality(value))
       throw new BadRequestException(
-        'Проверьте номера каналов, интервал и пороги качества',
+        'Проверьте пороги и каналы. Имена профилей должны быть уникальны, канал из расписания можно назначить только одному профилю.',
       );
     const { enabled, channels, interval, seconds, minKbps, maxCc, maxPes } =
       value;
     const settings = {
+      ...(value.profiles?.length
+        ? {
+            profiles: value.profiles.map((p) => ({
+              ...p,
+              name: p.name.trim(),
+            })),
+          }
+        : {}),
       enabled,
       channels,
       interval,

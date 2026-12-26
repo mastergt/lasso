@@ -39,6 +39,7 @@ export interface SwitchTask {
   finishedAt?: string;
 }
 export interface LogStream {
+  reserveLabel?: string;
   failover?: boolean;
   automationPaused?: boolean;
   independentCore?: boolean;
@@ -63,6 +64,7 @@ export interface FfmpegStats {
   desiredRunning?: boolean;
   processAlive?: boolean;
   outTimeUs?: number;
+  metrics?: import('./progress').Metrics;
   lastProgressTime?: number;
   number: number;
   inputNumber: number;

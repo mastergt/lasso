@@ -51,6 +51,7 @@ import { StreamsController } from '../src/streams/streams.controller';
 import { MediaMonitor, QualityController } from '../src/streams/media-monitor';
 import { QualityHistory } from '../src/streams/quality-history';
 import { MonitoringController } from '../src/streams/monitoring.controller';
+import { SchedulerController } from '../src/scheduler/scheduler.controller';
 import {
   InputDiagnostics,
   InputDiagnosticsController,
@@ -136,6 +137,7 @@ describe('HTTP and WebSocket security with real AuthModule/JWT', () => {
         StreamsController,
         QualityController,
         MonitoringController,
+        SchedulerController,
         InputDiagnosticsController,
         JournalController,
         HttpStreamerController,
@@ -468,6 +470,10 @@ describe('HTTP and WebSocket security with real AuthModule/JWT', () => {
         .expect(403);
       await get('/streams/1/quality').expect(200);
       await get('/monitoring').expect(200);
+      await get('/scheduler').expect(200);
+      await post('/scheduler').expect(403);
+      await post('/streams/1/output-dns').expect(403);
+      await request(server).get('/scheduler').expect(401);
       const live = await get('/monitoring/live').expect(200);
       expect(live.body.rows).toEqual([
         expect.objectContaining({ number: 1, group: 'stopped' }),

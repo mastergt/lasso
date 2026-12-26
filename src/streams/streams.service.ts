@@ -21,6 +21,7 @@ import { setTimeout as delay } from 'timers/promises';
 import { Profile } from '../profiles/profiles.interface';
 import { EventsService } from '../events/events.service';
 import { normalizeStreamNumber } from './stream-number';
+import { normalizeOutput } from './output-dns';
 import { MediaPolicy } from './media-policy';
 import { HttpStreamer } from './http-streamer';
 import { MediaMonitor } from './media-monitor';
@@ -520,6 +521,7 @@ export class StreamsService {
     }
     return {
       ...stream,
+      output: normalizeOutput(stream.output),
       number,
       ...(stream.isActive !== undefined
         ? {
@@ -706,12 +708,22 @@ export class StreamsService {
     uri: string,
     at: string,
     cancel = false,
+    expected?: string,
   ) {
     number = normalizeStreamNumber(number);
     return this.db.mutations.run(async () => {
       const stream = structuredClone(await this.findStream(number));
       const input = stream?.inputs.find((i) => i.uri === uri);
       if (!input) throw new NotFoundException('Поток или источник не найден');
+      if (
+        expected !== undefined &&
+        (input.scheduled?.at !== expected ||
+          input.scheduled.status ||
+          !(utcTime(expected) > Date.now()))
+      )
+        throw new ConflictException(
+          'Задание изменено или срок уже наступил. Обновите список.',
+        );
       if (cancel) {
         if (
           !input.scheduled ||

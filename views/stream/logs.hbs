@@ -16,6 +16,7 @@
         <div class="row">
             <div class="col">
                 {{> outputs}}
+                <p id="dnsResult" role="status" hidden></p>
                 <div id="outputError" class="text-danger" hidden>Не удалось обновить состояние выходов. Показаны последние данные.</div>
                 <section id="quality" data-channel="{{number}}" class="card mt-4">
                     <div class="card-header d-flex justify-content-between align-items-center">
@@ -32,6 +33,14 @@
                                 <div><span>Ошибки PES</span><strong id="qualityPES"></strong></div>
                             </div>
                             <p id="qualityFlags"></p>
+                            <div id="qualityTracks"></div>
+                            <p id="qualityTransport" class="mt-2"></p>
+                            <div class="table-responsive">
+                                <table class="table table-sm">
+                                    <thead><tr><th>Ошибки</th><th>Сейчас</th><th>5 мин</th><th>Сеанс</th></tr></thead>
+                                    <tbody id="qualityCounters"></tbody>
+                                </table>
+                            </div>
                             <p id="qualityErrors" class="text-muted"></p>
                             <details>
                                 <summary>Состав потока и битрейт по PID</summary>
@@ -46,16 +55,35 @@
                             <select class="form-select w-auto" id="qualityPeriod">
                                 <option value="1">5 минут</option><option value="10">24 часа</option><option value="60">30 дней</option>
                             </select>
+                            <label for="qualityZoom" class="mb-0">Масштаб</label>
+                            <select class="form-select w-auto" id="qualityZoom"><option value="1">×1</option><option value="2">×2</option><option value="5">×5</option><option value="10">×10</option></select>
+                            <input type="range" min="0" max="100" value="100" id="qualityPan" hidden aria-label="Положение окна времени">
                         </div>
-                        <svg viewBox="0 0 720 86" width="100%" role="img" aria-label="Битрейт по времени">
-                            <path id="qualityLine" fill="none" stroke="var(--accent)" stroke-width="2"/>
-                            <path id="qualityMarks" stroke="var(--red)" stroke-width="2"/>
+                        <div class="my-2" id="qualityLegend">
+                            <label><input type="checkbox" checked id="qualityTotalOn"> Общий</label>
+                            <label><input type="checkbox" checked id="qualityVideoOn"> Видео</label>
+                            <label><input type="checkbox" checked id="qualityAudioOn"> Аудио</label>
+                            <span>▏Ошибки</span><span>◆ Смена входа</span>
+                        </div>
+                        <svg id="qualityChart" viewBox="0 0 720 168" preserveAspectRatio="none" width="100%" height="168" role="img" aria-label="Битрейт по времени">
+                            <path d="M0 1H720M0 38H720M0 75H720M0 112H720M0 149H720M180 0V149M360 0V149M540 0V149" stroke="var(--line)" fill="none"/>
+                            <g fill="none" stroke-width="2">
+                                <path id="qualityLine" stroke="var(--blue)"/>
+                                <path id="qualityVideo" stroke="var(--green)"/>
+                                <path id="qualityAudio" stroke="var(--amber)"/>
+                                <path id="qualityMarks" stroke="var(--red)"/>
+                                <path id="qualityCursor" stroke="currentColor" stroke-dasharray="3 4"/>
+                            </g>
+                            <path id="qualitySwitches" fill="var(--ink)"/>
                         </svg>
+                        <p id="qualityTip" class="mb-1"></p>
+                        <div id="qualitySummary"></div>
                         <p class="text-muted" id="qualityRange"></p>
                         <details><summary>Изменения состояния</summary><ul id="qualityEvents" class="mt-2 mb-0"></ul></details>
                     </div>
                 </section>
                 <h2 class="h5 mt-4 mb-3">Источники</h2>
+                <p>Профиль резервирования: {{reserveLabel}}</p>
                 <table class="table sources">
                     <thead>
                         <tr>

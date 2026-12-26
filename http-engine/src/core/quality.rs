@@ -409,6 +409,9 @@ impl Supervisor {
             }
             true
         });
+        // Spread process creation and report timers over several ticks so
+        // acquiring diagnostics doesn't stall the shared HTTP forwarding loop.
+        let mut started = 0;
         for (&id, c) in streams {
             let Some(l) = &c.live else { continue };
             if l.terminating.is_some()
@@ -431,6 +434,10 @@ impl Supervisor {
                 continue;
             };
             self.outputs.insert(id, Watch::new(l.pid, feed));
+            started += 1;
+            if started == 2 {
+                break;
+            }
         }
     }
     pub fn tick(

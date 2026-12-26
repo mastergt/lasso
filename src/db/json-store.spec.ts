@@ -65,6 +65,29 @@ describe('isolated JSON storage', () => {
       ),
     ).rejects.toThrow('резервов');
     expect(await store.getData('/settings/reserveQuality')).toEqual(plan);
+    const profile = {
+      name: 'Регион',
+      channels: [1],
+      mode: 'return' as const,
+      seconds: 12,
+      minKbps: 3000,
+      maxCc: 0,
+      maxPes: 0,
+    };
+    const grouped = { ...plan, profiles: [profile] };
+    await options.setReserveQuality(grouped);
+    expect(await store.getData('/settings/reserveQuality')).toEqual(grouped);
+    await expect(
+      store.replace(
+        bytes({
+          ...config(),
+          settings: {
+            reserveQuality: { ...grouped, profiles: [profile, profile] },
+          },
+        }),
+      ),
+    ).rejects.toThrow('резервов');
+    expect(await store.getData('/settings/reserveQuality')).toEqual(grouped);
   });
   it('imports HTTP-only channels and rejects invalid server settings before publication', async () => {
     await store.initialize();

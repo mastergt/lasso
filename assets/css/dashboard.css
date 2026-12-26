@@ -1252,13 +1252,34 @@ label,
 }
 
 /* Общая панель каналов */
+#qualityLegend, #qualityTracks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+}
+#qualityTracks > div {
+  flex: 1 1 270px;
+  padding: 10px 12px;
+  background: var(--tint);
+  border-radius: 8px;
+}
+#qualityLegend label:first-child { color: var(--blue); }
+#qualityLegend label:nth-child(2) { color: var(--green); }
+#qualityLegend label:nth-child(3) { color: var(--amber); }
+#qualityLegend span:first-of-type, #qualityState.alarm { color: var(--red); }
+#qualityChart { cursor: crosshair; }
+#qualitySummary, #qualityTip, #qualityCounters {
+  font-variant-numeric: tabular-nums;
+}
+#qualitySummary { font-size: .9rem; }
+#qualityPan { max-width: 100%; }
 .monitor-filters,
 #monitorGrid {
   display: grid;
   gap: 10px;
 }
 .monitor-filters {
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
 }
 .monitor-filters button,
 .monitor-tile {
@@ -1290,8 +1311,8 @@ label,
 .monitor-tile[data-group='issue'] {
   --tone: var(--red);
 }
-.monitor-filters [data-filter='unknown'],
-.monitor-tile[data-group='unknown'] {
+.monitor-filters [data-filter='warning'],
+.monitor-tile[data-group='warning'] {
   --tone: var(--amber);
 }
 .monitor-filters [data-filter='starting'],

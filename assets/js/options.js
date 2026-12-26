@@ -3,11 +3,34 @@ $(document).ready(function () {
     const reserve = $('#reserveForm');
     const reserveFields = ['interval', 'seconds', 'minKbps', 'maxCc', 'maxPes'];
     const field = key => $('#reserve' + key[0].toUpperCase() + key.slice(1));
+    const profiles = document.getElementById('reserveProfiles');
+    const numbers = text => text.trim() ? text.split(',').map(Number) : [];
+    function addProfile(profile) {
+        const row = document.getElementById('reserveTemplate').content.firstElementChild.cloneNode(true);
+        for (const input of row.querySelectorAll('[name]')) {
+            const key = input.name;
+            if (profile) input.value = key === 'channels' ? profile.channels.join(', ') : profile[key];
+            else if (input.type === 'number') input.value = field(key).val();
+        }
+        row.querySelector('button').onclick = () => {
+            if (confirm('После сохранения каналы вернутся к общим порогам и флажкам автоматики. Удалить профиль?')) row.remove();
+        };
+        profiles.append(row);
+    }
+    field('add').on('click', () => {
+        if (profiles.children.length >= 64) return field('status').text('Максимум 64 профиля.');
+        addProfile();
+        profiles.lastElementChild.querySelector('input').focus();
+    });
     reserve.on('submit', event => {
         event.preventDefault();
         const enabled = field('enabled').prop('checked');
         const raw = field('channels').val().trim();
-        const settings = { enabled, channels: raw ? raw.split(',').map(Number) : [] };
+        const settings = { enabled, channels: numbers(raw) };
+        settings.profiles = Array.from(profiles.children, row => Object.fromEntries(
+            Array.from(row.querySelectorAll('[name]'), input => [input.name, input.name === 'channels'
+                ? numbers(input.value) : input.type === 'number' ? Number(input.value) : input.value.trim()])
+        ));
         for (const key of reserveFields) settings[key] = Number(field(key).val());
         if (enabled && !settings.channels.length) return field('status').text('Укажите номера каналов.');
         if (enabled && !confirm('Проверки откроют дополнительные подключения к резервам. Лимиты поставщика позволяют это?')) return;
@@ -45,6 +68,7 @@ $(document).ready(function () {
                 field('enabled').prop('checked', plan.enabled);
                 field('channels').val(plan.channels.join(', '));
                 for (const key of reserveFields) field(key).val(plan[key]);
+                (plan.profiles || []).forEach(addProfile);
             }
             reserve.find('fieldset').prop('disabled', false);
             auto.prop('checked', config.isAutostartStream === true);

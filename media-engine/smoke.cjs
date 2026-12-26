@@ -4,6 +4,45 @@ const assert = require('node:assert/strict');
 const { setTimeout: delay } = require('node:timers/promises');
 const { MediaMonitor } = require('../dist/streams/media-monitor');
 
+test('warmup and source markers stay separate from failover measurements', async () => {
+  const saved = [];
+  const monitor = new MediaMonitor(
+    { get: (key) => ({ mediaEnabled: 'true', mediaWarmupSeconds: '60' })[key] },
+    { record: (_, point) => saved.push(point) },
+  );
+  const block = Buffer.alloc(188 * 8, 255);
+  for (let i = 0; i < 8; i++) block.set([0x47, 1, 0, 16], 188 * i);
+  const measure = async (uri) => {
+    const tap = monitor.open(1, undefined, undefined, uri);
+    try {
+      tap.write(block);
+      for (let i = 0; i < 40; i++) {
+        await delay(100);
+        const q = monitor.snapshot(1);
+        if (q.current) return q;
+      }
+      assert.fail('No lasso-media report');
+    } finally {
+      tap.close();
+    }
+  };
+  monitor.onModuleInit();
+  try {
+    const first = await measure('test-input-A');
+    assert.equal(first.state, 'Инициализация');
+    assert.equal(first.points[0].state, 'Ошибки MPEG-TS');
+    const second = await measure('test-input-B');
+    assert.equal(second.points.length, 1);
+    assert.equal(second.timeline.length, 2);
+    assert.equal(second.totals[0], second.current.cc);
+    assert.equal(saved[1].note, 'Смена входа');
+    assert.equal(saved[0].note, undefined);
+    assert.doesNotMatch(JSON.stringify(second), /test-input/);
+  } finally {
+    monitor.onModuleDestroy();
+  }
+});
+
 test('42 outputs, bounded loss and recovery after a stalled analyzer', async () => {
   const monitor = new MediaMonitor(
     { get: (key) => (key === 'mediaEnabled' ? 'true' : '') },

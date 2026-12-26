@@ -36,6 +36,8 @@ export function condition(
     quality.current.limited
   )
     return 'unknown';
+  if (quality.state === 'Инициализация') return 'starting';
+  if (quality.state === 'Интервал PCR > 100 мс') return 'warning';
   return quality.state === 'Норма' ? 'ok' : 'issue';
 }
 

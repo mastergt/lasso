@@ -41,6 +41,29 @@
     const panel = el('channelOutputs');
     if (!panel) return;
     const url = `/streams/${panel.dataset.number}/outputs`;
+    const result = el('dnsResult');
+    let resolving = false;
+    document.addEventListener('click', async event => {
+        if (event.target.id !== 'outputDns' || !result || resolving) return;
+        const output = el('outputUri').value;
+        resolving = true;
+        result.hidden = false;
+        result.textContent = 'Проверка DNS…';
+        try {
+            const response = await fetch(`/streams/${panel.dataset.number}/output-dns`, {
+                method:'POST', headers:{'X-CSRF-Token':document.querySelector('meta[name=csrf-token]').content},
+                signal: AbortSignal.timeout(6000)
+            });
+            const data = await response.json();
+            result.textContent = response.ok
+                ? `${data.host}: ${data.addresses.join(', ')} · Ответ сервера на ${new Date().toLocaleTimeString()}. Адрес действующего соединения может отличаться.`
+                : data.message || 'Ошибка DNS';
+        } catch { result.textContent = 'Не удалось проверить DNS.'; }
+        finally {
+            resolving = false;
+            if (el('outputUri')?.value !== output) result.hidden = true;
+        }
+    });
     let loading = false;
     setInterval(async () => {
         if (document.hidden || loading) return;
@@ -51,6 +74,7 @@
             const doc = new DOMParser().parseFromString(await response.text(), 'text/html');
             const next = doc.getElementById('channelOutputs');
             if (!next) throw new Error();
+            if (result && next.querySelector('#outputUri')?.value !== el('outputUri')?.value) result.hidden = true;
             if (!next.isEqualNode(el('channelOutputs'))) el('channelOutputs').replaceWith(next);
             el('outputError').hidden = true;
         } catch { el('outputError').hidden = false; }

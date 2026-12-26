@@ -19,9 +19,10 @@ import type { RustHttp } from './rust-http';
 import {
   Settings,
   validInterval,
-  validReserveQuality,
+  reserveFor,
 } from '../options/options.interface';
 import { utcTime } from './switch-time';
+import { ErrorWindow, FrameWindow } from './progress';
 
 export function calendarTasks(streams: Stream[]) {
   return streams.flatMap((s) =>
@@ -48,7 +49,8 @@ export function reservePolicy(
   multicast = false,
 ) {
   const refresh = settings.refreshStreams;
-  const quality = settings.reserveQuality;
+  const profile = reserveFor(settings.reserveQuality, stream.number);
+  const quality = profile?.settings;
   const minutes = Number(refresh?.interval);
   const interval = refresh?.enabled && validInterval(minutes) ? minutes : 0;
   const selected = stream.automation;
@@ -56,27 +58,26 @@ export function reservePolicy(
   const preferred =
     selected?.offlineReturn &&
     !selected.paused &&
-    quality?.enabled &&
-    validReserveQuality(quality) &&
-    quality.channels.includes(stream.number) &&
+    quality &&
+    profile.mode !== 'observe' &&
     active.some((i) => i.uri === selected.preferredUri)
       ? selected.preferredUri
       : undefined;
   const monitor = media && !!(stream.httpEnabled || multicast);
   const limits =
-    monitor &&
-    quality?.enabled &&
-    validReserveQuality(quality) &&
-    quality.channels.includes(stream.number)
+    monitor && quality
       ? {
           interval: quality.interval,
           seconds: quality.seconds,
           minKbps: quality.minKbps,
           maxCc: quality.maxCc,
           maxPes: quality.maxPes,
-          failover: !!selected?.failover && !selected.paused,
+          failover:
+            profile.mode === 'channel' &&
+            !!selected?.failover &&
+            !selected.paused,
           preferred:
-            !selected?.paused && !preferred
+            profile.mode !== 'observe' && !selected?.paused && !preferred
               ? selected?.preferredUri
               : undefined,
         }
@@ -114,6 +115,7 @@ type Row = Pick<
   | 'inputNumber'
   | 'frame'
   | 'outTimeUs'
+  | 'metrics'
   | 'lastStartTime'
   | 'lastProgressTime'
   | 'restartCount'
@@ -322,6 +324,8 @@ export class MediaCore {
 }
 
 export class CoreEngine {
+  readonly diagnostics = new ErrorWindow();
+  readonly frames = new FrameWindow();
   readonly logPipe = new EventEmitter();
   readonly stats: FfmpegStats;
   session = Symbol();
@@ -377,6 +381,8 @@ export class CoreEngine {
     const tap = (this.tap = this.monitor.open(
       this.number,
       this.httpOutputPath ? undefined : this.outputUri,
+      undefined,
+      this.uri,
     ));
     if (tap && this.httpOutputPath) {
       const socket = (this.socket = createConnection(this.core.path));
@@ -413,12 +419,15 @@ export class CoreEngine {
       errorCount,
     } = row;
     if (pid !== this.stats.pid) {
+      this.frames.reset();
       this.session = Symbol();
       this.since = 0;
       this.closeTap();
-      this.line = 0;
+      // The core keeps its log sequence across automatic FFmpeg restarts.
+      if ((row.logs.at(-1)?.[0] ?? 0) < this.line) this.line = 0;
       if (pid) this.events.emit('beforeInputLaunch', currentUri);
     }
+    this.frames.record(row.metrics);
     if (restartCount > this.stats.restartCount)
       this.events.emit('restart', { stream: this.number, uri: currentUri });
     this.outputUri = row.output;
@@ -434,6 +443,7 @@ export class CoreEngine {
       lastProgressTime,
       restartCount,
       errorCount,
+      metrics: row.metrics,
       isRunning: state === 'running',
       processAlive: !!pid,
       status: labels[state],
@@ -442,6 +452,7 @@ export class CoreEngine {
     if (this.stats.isRunning && !this.since) this.since = Date.now();
     for (const [n, text] of row.logs)
       if (n > this.line) {
+        this.diagnostics.add(text);
         this.logPipe.emit('log', redact(text));
         this.line = n;
       }

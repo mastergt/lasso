@@ -28,6 +28,7 @@ struct Plan {
     inputs: Vec<Source>,
 }
 struct Live {
+    metrics: Metrics,
     child: Child,
     pid: u32,
     start: u64,
@@ -153,6 +154,7 @@ impl Channel {
         json!({"number":self.plan.id,"state":state,"pid":live.map(|l|l.pid),"currentUri":input.map(|i|&i.uri),
             "inputNumber":input.map(|i|i.priority),"output":self.plan.output,"path":self.plan.path,"name":self.plan.name,
             "frame":live.map_or(0,|l|l.frame),"outTimeUs":live.map_or(0,|l|l.time),
+            "metrics":live.map(|l|&l.metrics),
             "lastStartTime":live.map(|l|l.start),"lastProgressTime":live.and_then(|l|l.progress),
             "restartCount":self.retries,"errorCount":self.failures,"logs":self.logs,
             "broken":self.plan.inputs.iter().filter(|i|i.broken).map(|i|&i.uri).collect::<Vec<_>>()})
@@ -198,6 +200,7 @@ impl Channel {
             running: None,
             progress: None,
             frame: 0,
+            metrics: Default::default(),
             time: 0,
             tap: broadcast::channel(32).0,
             terminating: None,
@@ -228,7 +231,16 @@ impl Channel {
         self.failures += 1;
     }
 }
+#[derive(Default, serde::Serialize)]
+struct Metrics {
+    fps: Option<f64>,
+    speed: Option<f64>,
+    dropped: Option<u64>,
+    duplicated: Option<u64>,
+}
+#[derive(Default)]
 struct Progress {
+    metrics: Metrics,
     frame: u64,
     time: u64,
 }
@@ -236,6 +248,21 @@ impl Progress {
     fn line(&mut self, line: &str) -> Option<(u64, u64)> {
         let (key, value) = line.trim().split_once('=')?;
         match key {
+            "fps" | "speed" => {
+                let n = value
+                    .trim()
+                    .trim_end_matches('x')
+                    .parse::<f64>()
+                    .ok()
+                    .filter(|v| v.is_finite() && *v >= 0.);
+                if key == "fps" {
+                    self.metrics.fps = n
+                } else {
+                    self.metrics.speed = n
+                }
+            }
+            "drop_frames" => self.metrics.dropped = value.trim().parse().ok(),
+            "dup_frames" => self.metrics.duplicated = value.trim().parse().ok(),
             "frame" => self.frame = value.trim().parse().ok()?,
             "out_time_us" | "out_time_ms" => self.time = value.trim().parse().ok()?,
             "progress" if value == "continue" || value == "end" => {
@@ -252,7 +279,7 @@ impl Progress {
 async fn read(state: Shared, mut stream: UnixStream, id: u64, pid: u32, kind: u8) {
     let mut buf = vec![0; 65536];
     let mut partial = Vec::new();
-    let mut progress = Progress { frame: 0, time: 0 };
+    let mut progress = Progress::default();
     while let Ok(n) = stream.read(&mut buf).await {
         if n == 0 {
             break;
@@ -284,6 +311,7 @@ async fn read(state: Shared, mut stream: UnixStream, id: u64, pid: u32, kind: u8
                     c.log(line.to_string())
                 } else if let Some((frame, time)) = progress.line(&line) {
                     let l = c.live.as_mut().unwrap();
+                    l.metrics = std::mem::take(&mut progress.metrics);
                     if frame > l.frame || time > l.time {
                         l.last = Instant::now();
                         l.progress = Some(now());
@@ -562,7 +590,13 @@ mod tests {
     use super::*;
     #[test]
     fn progress_only_on_completed_records() {
-        let mut p = Progress { frame: 0, time: 0 };
+        let mut p = Progress::default();
+        p.line("speed= 1.02x");
+        p.line("fps=25.3");
+        p.line("drop_frames=2");
+        assert_eq!(p.metrics.speed, Some(1.02));
+        assert_eq!(p.metrics.fps, Some(25.3));
+        assert_eq!(p.metrics.dropped, Some(2));
         assert_eq!(p.line("frame= 43"), None);
         assert_eq!(p.line("out_time_ms=9900"), None);
         assert_eq!(p.line("progress=continue"), Some((43, 9900)));

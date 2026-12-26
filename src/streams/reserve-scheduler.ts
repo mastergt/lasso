@@ -3,6 +3,7 @@ import { EventsService } from '../events/events.service';
 import {
   ReserveQuality,
   validReserveQuality,
+  reserveFor,
 } from '../options/options.interface';
 import { OptionsService } from '../options/options.service';
 import { diagnosticId, InputDiagnostics } from './input-diagnostics';
@@ -95,8 +96,8 @@ export class ReserveScheduler {
       if (revision !== this.revision) return;
       const previous = this.confirmed.get(stream.number);
       this.confirmed.delete(stream.number);
-      if (!settings.channels.includes(stream.number) || !stream.isActive)
-        continue;
+      const profile = reserveFor(settings, stream.number);
+      if (!profile || !stream.isActive) continue;
       const preferred = stream.automation?.preferredUri;
       const policyToken = Symbol();
       this.policies.set(stream.number, policyToken);
@@ -126,11 +127,12 @@ export class ReserveScheduler {
           const engine = this.streams.findRunningStream(stream.number);
           const session = engine.session;
           const policy = current.automation;
-          const completed = this.checks.start(current, id, settings);
+          const completed = this.checks.start(current, id, profile.settings);
           seen.add(input.uri);
           await completed;
           if (revision !== this.revision) return;
           if (
+            profile.mode === 'observe' ||
             !policy ||
             policy.paused ||
             engine.session !== session ||
@@ -148,7 +150,12 @@ export class ReserveScheduler {
               result.decision = 'Возврат: первая успешная проверка из двух';
               continue;
             }
-          } else if (!policy.failover || !result.samples) continue;
+          } else if (
+            profile.mode !== 'channel' ||
+            !policy.failover ||
+            !result.samples
+          )
+            continue;
           if (engine.stableFor < 120000) {
             result.decision = 'Ожидание двух минут работы текущего входа';
             continue;

@@ -115,7 +115,7 @@ async function run() {
       number: 1,
       name: 'Test',
       inputs,
-      output: `udp://127.0.0.1:${udp.address().port}`,
+      output: `udp://${process.argv.includes('--dns') ? 'localhost' : '127.0.0.1'}:${udp.address().port}`,
       httpEnabled: true,
     };
     const profile = {

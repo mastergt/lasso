@@ -10,6 +10,7 @@ import { Profile } from '../profiles/profiles.interface';
 import { MediaPolicy } from '../streams/media-policy';
 import { validateHttp, validatePaths } from '../streams/http-settings';
 import { normalizeStreamNumber } from '../streams/stream-number';
+import { normalizeOutput } from '../streams/output-dns';
 import { Stream } from '../streams/stream.interface';
 import { validateTask } from '../streams/switch-time';
 
@@ -218,6 +219,7 @@ export function readConfiguration(
         'автоматический выбор источника',
       );
     }
+    stream.output = normalizeOutput(stream.output);
     policy.arguments(
       profile,
       stream.inputs[0].uri,

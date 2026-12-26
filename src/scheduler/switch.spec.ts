@@ -5,6 +5,7 @@ import { profileFixture, streamFixture } from '../../test/support/fixtures';
 import { AnalyserService } from '../streams/analyser.service';
 import { StreamsService } from '../streams/streams.service';
 import { SchedulerService } from './scheduler.service';
+import { SchedulerController } from './scheduler.controller';
 import { MediaCore } from '../streams/media-core';
 
 describe('one-shot source switches', () => {
@@ -36,6 +37,26 @@ describe('one-shot source switches', () => {
     scheduler = create();
   });
   afterEach(() => scheduler.onModuleDestroy());
+
+  it('moves a pending task by opaque ID and rejects stale cancellation', async () => {
+    const api = new SchedulerController(service);
+    const at = time(5000),
+      next = time(12000);
+    await service.scheduleSwitch(1, uri, at);
+    const page = await api.page();
+    expect(JSON.stringify(page)).not.toContain(uri);
+    const id = page.pending[0].id;
+    await api.change({ number: 1, id, at, time: next, action: 'move' });
+    await expect(
+      api.change({ number: 1, id, at, action: 'cancel' }),
+    ).rejects.toThrow('изменено');
+    await tick(6000);
+    expect(task()).toEqual({ at: next });
+    await api.change({ number: 1, id, at: next, action: 'cancel' });
+    await tick(7000);
+    expect(task().status).toBe('cancelled');
+    expect((await api.page()).pending).toHaveLength(0);
+  });
 
   it('reconciles an offline scheduled change once without a second FFmpeg command', async () => {
     scheduler.onModuleDestroy();

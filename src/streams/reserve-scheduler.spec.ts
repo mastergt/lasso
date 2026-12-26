@@ -7,6 +7,8 @@ import { InputDiagnostics, diagnosticId } from './input-diagnostics';
 import { ReserveScheduler, degraded } from './reserve-scheduler';
 import { CommandJournal } from './command-journal';
 import { MediaMonitor } from './media-monitor';
+import { reservePolicy } from './media-core';
+import type { ReserveProfile } from '../options/options.interface';
 
 const plan = {
   enabled: true,
@@ -83,6 +85,81 @@ describe('reserve quality schedule', () => {
   afterEach(() => {
     scheduler.onModuleDestroy();
     jest.useRealTimers();
+  });
+  const regional: ReserveProfile = {
+    name: 'Регион',
+    channels: [1],
+    mode: 'return',
+    seconds: 7,
+    minKbps: 4200,
+    maxCc: 2,
+    maxPes: 1,
+  };
+  it('rejects overlapping assignments, bad limits and invalid profile names', () => {
+    for (const profiles of [
+      [regional, { ...regional, name: 'Другой' }],
+      [{ ...regional, channels: [3] }],
+      [{ ...regional, maxPes: -1 }],
+      [{ ...regional, name: ' ' }],
+      [regional, { ...regional, channels: [], name: 'регион' }],
+    ]) {
+      expect(validReserveQuality({ ...plan, profiles })).toBe(false);
+    }
+  });
+  it('applies the same regional thresholds and permissions offline and online', async () => {
+    channel.automation = {
+      failover: true,
+      paused: false,
+      preferredUri: target,
+    };
+    const config = { ...plan, profiles: [regional] };
+    const policy = reservePolicy(
+      { ...channel, httpEnabled: true },
+      { reserveQuality: config },
+      true,
+    );
+    expect(policy.limits).toMatchObject({
+      seconds: 7,
+      minKbps: 4200,
+      maxCc: 2,
+      maxPes: 1,
+      failover: false,
+      preferred: target,
+    });
+    events.eventPipe.emit('reserveQuality', config);
+    await jest.advanceTimersByTimeAsync(70000);
+    expect(start.mock.calls[0][2]).toMatchObject({
+      seconds: 7,
+      minKbps: 4200,
+      maxCc: 2,
+      maxPes: 1,
+    });
+    expect(automaticSwitch).toHaveBeenCalledTimes(1);
+    expect(automaticSwitch.mock.calls[0][3]).toBe('return');
+  });
+  it('observation suppresses both return modes and quality switching', async () => {
+    channel.automation = {
+      failover: true,
+      paused: false,
+      preferredUri: target,
+      offlineReturn: true,
+    };
+    const config = {
+      ...plan,
+      profiles: [{ ...regional, mode: 'observe' as const }],
+    };
+    const policy = reservePolicy(
+      { ...channel, httpEnabled: true },
+      { reserveQuality: config },
+      true,
+    );
+    expect(policy.preferred).toBeUndefined();
+    expect(policy.limits.preferred).toBeUndefined();
+    expect(policy.limits.failover).toBe(false);
+    events.eventPipe.emit('reserveQuality', config);
+    await jest.advanceTimersByTimeAsync(70000);
+    expect(start).toHaveBeenCalledTimes(2);
+    expect(automaticSwitch).not.toHaveBeenCalled();
   });
   it('requires consecutive successful checks on the same live session for return', async () => {
     channel.automation = {

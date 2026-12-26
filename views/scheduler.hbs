@@ -1,0 +1,44 @@
+{{> header}}
+{{> navbar}}
+{{> sidebar}}
+<main class="workspace">
+    <div class="page-head"><h1>Планировщик</h1><a href="/scheduler" class="btn btn-light">Обновить</a></div>
+    <p>Исполнитель: {{#if core}}lasso-core (при поддержке расписания){{else}}NestJS{{/if}}. Время указано в UTC. Для нового задания откройте «Инфо» канала.</p>
+    <div id="scheduleMessage" role="alert" class="text-danger"></div>
+    <section class="card mb-4">
+        <div class="card-header">Предстоящие переключения · {{pending.length}}</div>
+        <div class="table-responsive">
+            <table class="table mb-0">
+                <thead><tr><th>Время UTC</th><th>Канал</th><th>Вход</th><th>Состояние</th>{{#if isAdmin}}<th>Действия</th>{{/if}}</tr></thead>
+                <tbody>
+                {{#each pending}}
+                    <tr>
+                        <td><time datetime="{{at}}">{{at}}</time></td>
+                        <td><a href="/streams/logs?number={{number}}">{{number}} · {{name}}</a></td>
+                        <td>№ {{priority}}</td><td>{{status}}</td>
+                        {{#if ../isAdmin}}<td>{{#if editable}}
+                            <div class="toolbar" data-id="{{id}}" data-number="{{number}}" data-at="{{at}}">
+                                <input aria-label="Новое время UTC" type="datetime-local" step="1" class="form-control w-auto">
+                                <button class="btn btn-light" data-action="move">Перенести</button>
+                                <button class="btn btn-outline-danger" data-action="cancel">Отменить</button>
+                            </div>
+                        {{/if}}</td>{{/if}}
+                    </tr>
+                {{else}}<tr><td colspan="5">Нет запланированных переключений.</td></tr>{{/each}}
+                </tbody>
+            </table>
+        </div>
+    </section>
+    <section class="card">
+        <div class="card-header">Последний результат по каждому входу · {{done.length}}</div>
+        <div class="table-responsive">
+            <table class="table mb-0">
+                <thead><tr><th>Назначено, UTC</th><th>Канал</th><th>Вход</th><th>Результат</th><th>Обработано, UTC</th></tr></thead>
+                <tbody>{{#each done}}<tr><td><time>{{at}}</time></td><td><a href="/streams/logs?number={{number}}">{{number}} · {{name}}</a></td><td>№ {{priority}}</td><td>{{status}}</td><td><time>{{finished}}</time></td></tr>
+                {{else}}<tr><td colspan="5">Результатов пока нет.</td></tr>{{/each}}</tbody>
+            </table>
+        </div>
+    </section>
+</main>
+<script src="/js/scheduler.js"></script>
+{{> footer}}

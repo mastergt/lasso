@@ -1,4 +1,5 @@
 use serde_json::{json, Value};
+mod elementary;
 #[cfg(test)]
 mod tests;
 use std::{collections::BTreeMap, time::Instant};
@@ -40,6 +41,7 @@ fn crc(data: &[u8]) -> u32 {
 
 #[derive(Default)]
 struct Pid {
+    track: elementary::Track,
     packets: u64,
     errors: u64,
     cc: Option<u8>,
@@ -57,6 +59,7 @@ pub struct Analyzer {
     pids: BTreeMap<u16, Pid>,
     program: Option<(u16, u16)>,
     tracks: BTreeMap<u16, u8>,
+    languages: BTreeMap<u16, String>,
     pcr_pid: Option<u16>,
     pat: Option<Instant>,
     pmt: Option<Instant>,
@@ -105,6 +108,7 @@ impl Analyzer {
         p.packets += 1;
         if b[1] & 128 != 0 {
             self.tei += 1;
+            p.track.discard();
             p.cc = None;
             p.section.clear();
             return;
@@ -125,6 +129,7 @@ impl Analyzer {
                 return;
             }
             if b[4] > 0 && b[5] & 128 != 0 {
+                p.track.discard();
                 p.cc = None;
                 p.pcr = None;
                 p.section.clear();
@@ -156,6 +161,7 @@ impl Analyzer {
             }
             if (prev + 1) % 16 != cc {
                 self.cc += 1;
+                p.track.discard();
                 p.errors += 1;
                 p.section.clear();
             }
@@ -166,18 +172,18 @@ impl Analyzer {
         p.last.extend_from_slice(b);
         if b[3] & 192 != 0 {
             self.scrambled += 1;
+            p.track.discard();
             return;
         }
         p.seen = Some(Instant::now());
         let data = &b[offset..];
         if id == 0 || id == 17 || Some(id) == self.program.map(|x| x.1) {
             self.section(id, first, data);
-        } else if first
-            && self.tracks.get(&id).is_some_and(|t| codec(*t).0 != "data")
-            && data.len() >= 3
-            && !data.starts_with(&[0, 0, 1])
-        {
-            self.pes += 1;
+        } else if let Some(&t) = self.tracks.get(&id).filter(|t| codec(**t).0 != "data") {
+            if first && data.len() >= 3 && !data.starts_with(&[0, 0, 1]) {
+                self.pes += 1;
+            }
+            p.track.push(t, first, data);
         }
     }
     fn section(&mut self, id: u16, first: bool, mut data: &[u8]) {
@@ -231,6 +237,10 @@ impl Analyzer {
                 if program != self.program {
                     self.pmt = None;
                     self.tracks.clear();
+                    self.languages.clear();
+                    for p in self.pids.values_mut() {
+                        p.track = Default::default();
+                    }
                     self.clock = None;
                     self.pcr_pid = None;
                     self.program = program;
@@ -246,6 +256,7 @@ impl Analyzer {
             {
                 let mut i = 12 + (pid(&b[10..]) & 4095) as usize;
                 let mut tracks = BTreeMap::new();
+                let mut languages = BTreeMap::new();
                 while i + 5 <= b.len() {
                     let end = i + 5 + (pid(&b[i + 3..]) & 4095) as usize;
                     if end > b.len() {
@@ -254,13 +265,27 @@ impl Analyzer {
                     }
                     let mut t = b[i];
                     let mut d = i + 5;
-                    while t == 6 && d + 2 <= end {
-                        t = match b[d] {
-                            0x6a => 129,
-                            0x7a => 135,
-                            _ => 6,
-                        };
-                        d += 2 + b[d + 1] as usize;
+                    let key = pid(&b[i + 1..]);
+                    while d + 2 <= end {
+                        let next = d + 2 + b[d + 1] as usize;
+                        if next > end {
+                            self.psi += 1;
+                            return;
+                        }
+                        match b[d] {
+                            0x6a if t == 6 => t = 129,
+                            0x7a if t == 6 => t = 135,
+                            10 if next >= d + 6
+                                && b[d + 2..d + 5].iter().all(u8::is_ascii_alphabetic) =>
+                            {
+                                languages.insert(
+                                    key,
+                                    String::from_utf8_lossy(&b[d + 2..d + 5]).into_owned(),
+                                );
+                            }
+                            _ => {}
+                        }
+                        d = next;
                     }
                     tracks.insert(pid(&b[i + 1..]), t);
                     i = end;
@@ -269,6 +294,15 @@ impl Analyzer {
                     self.psi += 1;
                     return;
                 }
+                if self.tracks != tracks {
+                    for (key, p) in &mut self.pids {
+                        if self.tracks.get(key) != tracks.get(key) {
+                            p.track = Default::default();
+                            p.seen = None;
+                        }
+                    }
+                }
+                self.languages = languages;
                 self.tracks = tracks;
                 self.pcr_pid = Some(pid(&b[8..]));
                 self.pmt = now;
@@ -300,7 +334,8 @@ impl Analyzer {
                 _ => codec(*self.tracks.get(&key).unwrap_or(&0)),
             };
             rows.push(
-                json!({"pid":key,"type":kind,"codec":name,"bps":rate(p.packets),"cc":p.errors}),
+                json!({"pid":key,"type":kind,"codec":name,"bps":rate(p.packets),"cc":p.errors,
+                "language":self.languages.get(&key),"format":p.track.details()}),
             );
             p.packets = 0;
             p.errors = 0;

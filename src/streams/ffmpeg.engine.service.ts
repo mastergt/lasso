@@ -1,6 +1,6 @@
 import { BadRequestException } from '@nestjs/common';
 import { ChildProcess, spawn } from 'child_process';
-import { ProgressReader } from './progress';
+import { ProgressReader, ErrorWindow, FrameWindow } from './progress';
 import { EventEmitter } from 'events';
 import { LoggerService } from '../logger/logger.service';
 import { redact, SafeLogBuffer } from '../logger/redact';
@@ -17,6 +17,8 @@ const STABLE_MS = 60000;
 const PROGRESS_TIMEOUT = 30000;
 
 export class FfmpegEngineService {
+  readonly diagnostics = new ErrorWindow();
+  readonly frames = new FrameWindow();
   readonly logPipe = new EventEmitter();
   readonly lastlog: string[] = [];
   readonly stats: FfmpegStats = {
@@ -316,8 +318,10 @@ export class FfmpegEngineService {
         lastStartTime: Math.floor(Date.now() / 1000),
         frame: 0,
         outTimeUs: 0,
+        metrics: undefined,
         lastProgressTime: undefined,
       });
+      this.frames.reset();
       this.observe(child, id, output);
     } catch (error) {
       if (!this.active(id)) return;
@@ -381,7 +385,10 @@ export class FfmpegEngineService {
   private observe(child: ChildProcess, id: number, output: string) {
     const log = (line: string) => this.logPipe.emit('log', line);
     const stdout = new SafeLogBuffer(log);
-    const stderr = new SafeLogBuffer(log);
+    const stderr = new SafeLogBuffer((line) => {
+      this.diagnostics.add(line);
+      log(line);
+    });
     let counter = 0;
     const current = () =>
       this.child === child && this.active(id) && !this.stopping;
@@ -399,8 +406,10 @@ export class FfmpegEngineService {
         );
       }, PROGRESS_TIMEOUT);
     };
-    const progress = new ProgressReader((frame, time) => {
+    const progress = new ProgressReader((frame, time, metrics) => {
       if (!current() || !this.stats.processAlive) return;
+      this.stats.metrics = metrics;
+      this.frames.record(metrics);
       if (frame <= this.stats.frame && time <= this.stats.outTimeUs) return;
       this.stats.frame = Math.max(frame, this.stats.frame);
       this.stats.outTimeUs = Math.max(time, this.stats.outTimeUs);
@@ -431,7 +440,12 @@ export class FfmpegEngineService {
     const channel =
       media &&
       this.http?.open(this.number, this.config.name, this.httpOutputPath);
-    const tap = this.monitor?.open(this.number, media ? undefined : output);
+    const tap = this.monitor?.open(
+      this.number,
+      media ? undefined : output,
+      undefined,
+      this.uri,
+    );
     const readMedia = (data: Buffer) => {
       if (!current()) return;
       channel?.write(data);

@@ -90,7 +90,28 @@
                         <input type="number" class="form-control" id="reserveMaxPes" min="0" max="1000000" required value="0"></div>
                 </div>
                 <p class="form-text my-3">Пороги применяются к MPEG-TS. Для HLS проверяется наличие дорожек через FFprobe. Результаты — в разделе «Инфо» → «Диагностика входов».</p>
-                <div class="toolbar"><button class="btn btn-primary" type="submit">Сохранить расписание</button><span id="reserveStatus" role="status"></span></div>
+                <h3 class="h5">Профили резервирования</h3>
+                <p class="form-text">Выберите каналы из списка выше. Без профиля действуют общие пороги и флажки канала. Профиль может ограничить автоматику, аварийное восстановление FFmpeg продолжает работать.</p>
+                <div id="reserveProfiles"></div>
+                <template id="reserveTemplate">
+                    <div class="card p-3 mb-3">
+                        <div class="row g-2">
+                            <label class="col-md-4">Название<input class="form-control" name="name" required maxlength="64"></label>
+                            <label class="col-md-4">Каналы через запятую<input class="form-control" name="channels" pattern="[0-9 ,]+" placeholder="Без назначения"></label>
+                            <label class="col-md-4">Разрешить<select class="form-select" name="mode">
+                                <option value="observe">Только наблюдение</option>
+                                <option value="return">Только возврат на целевой вход</option>
+                                <option value="channel">По флажкам канала</option>
+                            </select></label>
+                            <label class="col-md-3">Проверка, с<input class="form-control" name="seconds" type="number" min="5" max="30" required></label>
+                            <label class="col-md-3">Мин. Кбит/с<input class="form-control" name="minKbps" type="number" min="0" max="1000000" required></label>
+                            <label class="col-md-3">Макс. CC<input class="form-control" name="maxCc" type="number" min="0" max="1000000" required></label>
+                            <label class="col-md-3">Макс. PES<input class="form-control" name="maxPes" type="number" min="0" max="1000000" required></label>
+                        </div>
+                        <div class="mt-2"><button type="button" class="btn btn-outline-danger">Удалить профиль</button></div>
+                    </div>
+                </template>
+                <div class="toolbar"><button type="button" class="btn btn-light" id="reserveAdd">Добавить профиль</button><button class="btn btn-primary" type="submit">Сохранить расписание и профили</button><span id="reserveStatus" role="status"></span></div>
             </fieldset>
         </form>
     </section>

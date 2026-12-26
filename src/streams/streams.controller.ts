@@ -25,11 +25,13 @@ import { AuthenticatedRequest } from '../auth/auth.service';
 import { redact, redactText } from '../logger/redact';
 import { ProfilesService } from '../profiles/profiles.service';
 import { OptionsService } from '../options/options.service';
+import { reserveFor } from '../options/options.interface';
 import { checkbox } from '../db/configuration';
 import { livePath } from './http-settings';
 import { normalizeStreamNumber } from './stream-number';
 import { outcomes, utcTime } from './switch-time';
 import { diagnosticId } from './input-diagnostics';
+import { outputHost, inspectOutput } from './output-dns';
 /**
  * Контроллер для управления потоками.
  * Задачи:
@@ -153,7 +155,7 @@ export class StreamsController {
       throw new ConflictException('Обновите страницу: источник изменился');
     if (data.failover || preferred) {
       const plan = (await this.options.getOptions())?.reserveQuality;
-      if (!plan?.enabled || !plan.channels.includes(number))
+      if (!reserveFor(plan, number))
         throw new ConflictException(
           'Добавьте канал в расписание «Качество резервных входов» в настройках.',
         );
@@ -222,10 +224,17 @@ export class StreamsController {
     const admin = req.auth?.role === 'admin';
     if (!admin)
       for (const input of logStreamInputs) input.uri = redactText(input.uri);
+    const profile = reserveFor(
+      (await this.options.getOptions())?.reserveQuality,
+      stream.number,
+    );
     this.logger.trace(logStreamInputs, this.prefix, '[logStreamInputs]');
     return {
       name: stream.name,
       failover: !!stream.automation?.failover,
+      reserveLabel: profile
+        ? `${profile.name || 'Общий'} · ${{ observe: 'только наблюдение', return: 'разрешён только возврат', channel: 'по флажкам канала' }[profile.mode]} · ${profile.settings.seconds} с · от ${profile.settings.minKbps} Кбит/с · CC ≤ ${profile.settings.maxCc} · PES ≤ ${profile.settings.maxPes}`
+        : 'Канал вне расписания качества',
       independentCore: this.service.independentCore,
       offlineReturn: !!stream.automation?.offlineReturn,
       automationPaused: !!stream.automation?.paused,
@@ -250,9 +259,13 @@ export class StreamsController {
     return {
       number: stream.number,
       alive,
+      performance: alive
+        ? `FFmpeg · ${engine.stats.metrics?.fps ?? '—'} FPS · Скорость: ${engine.stats.metrics?.speed ?? '—'}× · Пропущено: ${engine.stats.metrics?.dropped ?? '—'} (${engine.frames?.delta('dropped') ?? '—'} за мин) · Дубли: ${engine.stats.metrics?.duplicated ?? '—'} (${engine.frames?.delta('duplicated') ?? '—'} за мин) · Строк с ошибками за минуту: ${engine.diagnostics?.count() ?? '—'}`
+        : undefined,
       state: engine?.stats.status || (alive ? 'Процесс запущен' : 'Остановлен'),
       pending: alive && (path !== savedPath || output !== stream.output),
       output: output ? visible(output) : '',
+      dnsOutput: req.auth.role === 'admin' && !!outputHost(output),
       protocol: output?.split(':')[0].toUpperCase(),
       httpUrl: path
         ? address
@@ -274,6 +287,15 @@ export class StreamsController {
                 : 'Поток доступен',
       clients: registered ? live.clients : 0,
     };
+  }
+  @Post(':number/output-dns')
+  async outputDns(@Param('number') value: string) {
+    const stream = await this.service.findStream(normalizeStreamNumber(value));
+    if (!stream) throw new NotFoundException('Поток не найден');
+    const engine = this.service.findRunningStream(stream.number);
+    return inspectOutput(
+      engine?.stats.processAlive ? engine.outputUri : stream.output,
+    );
   }
   @View()
   @Get(':number/outputs')

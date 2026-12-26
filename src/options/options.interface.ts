@@ -10,6 +10,7 @@ export interface Settings {
 }
 
 export interface ReserveQuality {
+  profiles?: ReserveProfile[];
   enabled: boolean;
   channels: number[];
   interval: number;
@@ -17,6 +18,83 @@ export interface ReserveQuality {
   minKbps: number;
   maxCc: number;
   maxPes: number;
+}
+export type ReserveProfile = Pick<
+  ReserveQuality,
+  'channels' | 'seconds' | 'minKbps' | 'maxCc' | 'maxPes'
+> & {
+  name: string;
+  mode: 'observe' | 'return' | 'channel';
+};
+
+function validProfiles(plan: ReserveQuality) {
+  if (plan.profiles === undefined) return true;
+  if (!Array.isArray(plan.profiles) || plan.profiles.length > 64) return false;
+  const names = new Set<string>(),
+    assigned = new Set<number>();
+  return plan.profiles.every((p) => {
+    if (
+      !p ||
+      typeof p.name !== 'string' ||
+      !p.name.trim() ||
+      p.name.length > 64 ||
+      /[\x00-\x1f\x7f]/.test(p.name) ||
+      !['observe', 'return', 'channel'].includes(p.mode) ||
+      Object.keys(p).some(
+        (k) =>
+          ![
+            'name',
+            'mode',
+            'channels',
+            'seconds',
+            'minKbps',
+            'maxCc',
+            'maxPes',
+          ].includes(k),
+      ) ||
+      !validReserveQuality({
+        enabled: false,
+        interval: plan.interval,
+        channels: p.channels,
+        seconds: p.seconds,
+        minKbps: p.minKbps,
+        maxCc: p.maxCc,
+        maxPes: p.maxPes,
+      })
+    )
+      return false;
+    const name = p.name.trim().toLowerCase();
+    if (names.has(name)) return false;
+    names.add(name);
+    for (const n of p.channels) {
+      if (!plan.channels.includes(n) || assigned.has(n)) return false;
+      assigned.add(n);
+    }
+    return true;
+  });
+}
+
+export function reserveFor(plan: ReserveQuality | undefined, number: number) {
+  if (
+    !plan?.enabled ||
+    !validReserveQuality(plan) ||
+    !plan.channels.includes(number)
+  )
+    return;
+  const profile = plan.profiles?.find((p) => p.channels.includes(number));
+  return {
+    settings: profile
+      ? {
+          ...plan,
+          seconds: profile.seconds,
+          minKbps: profile.minKbps,
+          maxCc: profile.maxCc,
+          maxPes: profile.maxPes,
+        }
+      : plan,
+    name: profile?.name,
+    mode: profile?.mode ?? 'channel',
+  };
 }
 
 export function validReserveQuality(v: ReserveQuality): boolean {
@@ -34,7 +112,8 @@ export function validReserveQuality(v: ReserveQuality): boolean {
     range(v.seconds, 5, 30) &&
     range(v.minKbps, 0, 1000000) &&
     range(v.maxCc, 0, 1000000) &&
-    range(v.maxPes, 0, 1000000)
+    range(v.maxPes, 0, 1000000) &&
+    validProfiles(v)
   );
 }
 
