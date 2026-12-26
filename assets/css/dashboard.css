@@ -804,6 +804,8 @@ label,
   color: var(--surface);
 }
 #mainTable .icon-btn.restart .icon {
+  width: 20px;
+  height: 20px;
   stroke-width: 2.5;
 }
 #mainTable .icon-btn:is(.good, .danger, .restart):hover {

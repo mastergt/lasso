@@ -67,7 +67,11 @@
                             {{/if}}
                         </form>
                         {{#if isActive}}
-                        <button type="button" class="icon-btn restart" data-restart="{{number}}" data-name="{{name}}" title="Перезапустить" aria-label="Перезапустить {{name}}"><svg class="icon"><use href="#i-restart"/></svg></button>
+                        <button type="button" class="icon-btn restart" data-restart="{{number}}" data-name="{{name}}" title="Перезапустить" aria-label="Перезапустить {{name}}">
+                            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                                <path d="M7.8 19.2A8.93 8.93 0 1 0 4.16 12M2 7.8 4.16 12 8.4 9.75"/>
+                            </svg>
+                        </button>
                         {{/if}}
                         {{/if}}
                         <a class="btn btn-light" href="/streams/logs?number={{number}}" aria-label="Инфо: {{name}}">Инфо</a>
