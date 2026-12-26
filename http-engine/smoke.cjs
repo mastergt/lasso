@@ -69,6 +69,14 @@ async function run() {
     assert.deepEqual(Buffer.from((await reader.read()).value), packet);
     await until(() => server.live(42).clients === 1);
     assert.equal(server.live(42).receiving, true);
+    await server.change('save', {
+      ...saved,
+      publicUrl: 'http.stream.example.ru',
+    });
+    assert.equal(
+      await (await playlist()).text(),
+      '#EXTM3U\n#EXTINF:-1,Новости\nhttp://http.stream.example.ru/live/local\n',
+    );
     await assert.rejects(
       server.change('apply', { ...saved, port: await listen() }),
       /открыть/,

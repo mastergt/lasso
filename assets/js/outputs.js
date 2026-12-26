@@ -17,7 +17,7 @@
         const uri = el('outputId'), path = el('httpPath'), preview = el('httpUri');
         const number = el('numberId'), warning = el('restartOutputs');
         const { host, port } = preview.dataset;
-        const base = `http://${host === '0.0.0.0' ? location.hostname : host}:${port}`;
+        const base = preview.dataset.publicUrl || `http://${host === '0.0.0.0' ? location.hostname : host}:${port}`;
         const selection = () => JSON.stringify([udp.checked && uri.value, http.checked && path.value]);
         const original = selection();
         function refresh() {

@@ -625,6 +625,13 @@ label,
     monospace;
   min-height: 156px;
 }
+#channelOutputs .input-group-text {
+  margin-bottom: 0;
+}
+#channelOutputs .form-control,
+#channelOutputs .btn {
+  height: 42px;
+}
 #inputsId .input-group {
   margin-bottom: 8px;
 }

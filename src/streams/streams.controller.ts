@@ -212,7 +212,8 @@ export class StreamsController {
     const visible = (uri: string) =>
       req.auth.role === 'admin' ? uri : redactText(uri);
     const address = live?.started
-      ? `http://${live.host === '0.0.0.0' ? req.hostname : live.host}:${live.port}`
+      ? live.publicUrl ||
+        `http://${live.host === '0.0.0.0' ? req.hostname : live.host}:${live.port}`
       : '';
     const registered = live?.started && live.path === path;
     return {

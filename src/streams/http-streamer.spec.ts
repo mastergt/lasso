@@ -5,7 +5,7 @@ import { memoryDatabase } from '../../test/support/database';
 import { profileFixture } from '../../test/support/fixtures';
 import { ConfigService } from '../config/config.service';
 import { HttpStreamer } from './http-streamer';
-import { defaults, validateHttp } from './http-settings';
+import { defaults, publicOrigin, validateHttp } from './http-settings';
 import { TsChannel } from './ts-channel';
 import { MediaPolicy } from './media-policy';
 
@@ -26,6 +26,27 @@ function client(ch: TsChannel, slow = false) {
 }
 
 describe('MPEG-TS HTTP', () => {
+  it('normalizes the public origin without copying the listening port', () => {
+    expect(publicOrigin('http.stream.example.ru')).toBe(
+      'http://http.stream.example.ru',
+    );
+    expect(publicOrigin('https://TV.example.ru:8443/')).toBe(
+      'https://tv.example.ru:8443',
+    );
+    expect(publicOrigin('пример.рф')).toBe('http://xn--e1afmkfd.xn--p1ai');
+    expect(publicOrigin('')).toBe('');
+    for (const publicUrl of [
+      'ftp://tv.ru',
+      'https://user@tv.ru',
+      'tv.ru/path',
+      'tv.ru?x',
+      'tv.ru:65536',
+      'tv.ru\n#EXTINF',
+      'bad..name',
+      'tv.ru:0',
+    ])
+      expect(() => validateHttp({ ...defaults, publicUrl })).toThrow();
+  });
   it('starts from the PAT before video random access, ignoring later audio', () => {
     const ch = new TsChannel('A', defaults);
     const video = packet(1),
@@ -131,6 +152,16 @@ describe('MPEG-TS HTTP', () => {
       );
       const live = await fetch(base + '/live/1');
       expect(live.status).toBe(200);
+      await s.change('save', {
+        ...settings,
+        publicUrl: 'http.stream.example.ru',
+      });
+      expect(s.live(1).publicUrl).toBe('http://http.stream.example.ru');
+      expect((await s.endpoint()).port).toBe(port);
+      expect(await (await fetch(base + '/playlist.m3u')).text()).toContain(
+        'http://http.stream.example.ru/live/1',
+      );
+      await s.change('save', { ...settings, publicUrl: '' });
       expect((await fetch(base + '/live/1')).status).toBe(503);
       reserve.listen(0, '127.0.0.1');
       await once(reserve, 'listening');

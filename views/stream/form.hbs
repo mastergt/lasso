@@ -93,7 +93,7 @@
                                 <input id="httpPath" name="httpPath" class="form-control" value="{{stream.httpPath}}" pattern="/live/[a-zA-Z0-9_\-]{1,80}" title="/live/ntv — латиница, цифры, дефис или подчёркивание">
                                 <div class="form-text">Оставьте пустым для пути по номеру канала или задайте свой, например /live/ntv.</div>
                                 <div class="input-group mt-2">
-                                    <input class="form-control" id="httpUri" aria-label="Адрес HTTP" data-host="{{endpoint.host}}" data-port="{{endpoint.port}}" readonly>
+                                    <input class="form-control" id="httpUri" aria-label="Адрес HTTP" data-host="{{endpoint.host}}" data-port="{{endpoint.port}}" data-public-url="{{endpoint.publicUrl}}" readonly>
                                     <button type="button" class="btn btn-outline-secondary" data-copy="httpUri">Копировать</button>
                                 </div>
                                 <div class="form-text">Для HTTP нужен выход <code>-f mpegts &#123;&#123;output&#125;&#125;</code>. Для UDP + HTTP добавьте <code>-map</code> в профиль.</div>

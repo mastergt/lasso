@@ -38,7 +38,7 @@ export class HttpStreamer {
   private get running() {
     return !!(this.server || this.rust || this.started);
   }
-  private active = defaults;
+  private active: HttpSettings = defaults;
   private networks = validateHttp(defaults);
   private started = 0;
   private timer?: NodeJS.Timeout;
@@ -171,8 +171,10 @@ export class HttpStreamer {
     this.channels.delete(id);
   }
   async endpoint() {
-    const { host, port } = this.running ? this.active : await this.saved();
-    return { host, port, started: this.running };
+    const { host, port, publicUrl } = this.running
+      ? this.active
+      : await this.saved();
+    return { host, port, publicUrl, started: this.running };
   }
   live(id: number) {
     const ch = this.channels.get(id);
@@ -184,6 +186,7 @@ export class HttpStreamer {
       started: this.running,
       host: this.active.host,
       port: this.active.port,
+      publicUrl: this.active.publicUrl,
     };
   }
   metrics(id: number) {
@@ -244,8 +247,11 @@ export class HttpStreamer {
     const path = req.url.split('?')[0];
     if (this.active.playlist.enabled && path === this.active.playlist.path) {
       let text = '#EXTM3U\n';
+      const base =
+        this.active.publicUrl ||
+        `http://${req.socket.localAddress}:${this.active.port}`;
       for (const ch of this.channels.values()) {
-        text += `#EXTINF:-1,${ch.name.replace(/[\r\n]/g, ' ')}\nhttp://${req.socket.localAddress}:${this.active.port}${ch.path}\n`;
+        text += `#EXTINF:-1,${ch.name.replace(/[\r\n]/g, ' ')}\n${base}${ch.path}\n`;
       }
       res.writeHead(200, {
         'Content-Type': 'audio/x-mpegurl; charset=utf-8',
@@ -463,6 +469,7 @@ export class HttpStreamer {
           ? 'Rust'
           : 'Node.js',
       droppedBytes: this.rust?.dropped ?? this.coreDropped,
+      publicUrl: this.active.publicUrl,
       host,
       port,
       started: this.started,

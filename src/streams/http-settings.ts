@@ -1,6 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import { BlockList, isIPv4 } from 'node:net';
 import type { Stream } from './stream.interface';
+import { outputHost } from './output-dns';
 
 export function livePath(stream: Stream) {
   const path = stream.httpPath;
@@ -34,13 +35,34 @@ export const defaults = {
   access: { enabled: true, allowedNetworks: [] as string[] },
   playlist: { enabled: true, path: '/playlist.m3u' },
 };
-export type HttpSettings = typeof defaults;
+export type HttpSettings = typeof defaults & { publicUrl?: string };
+
+// Only an origin is published. Channel and playlist paths remain local settings.
+export function publicOrigin(value: string = ''): string {
+  if (typeof value === 'string') {
+    if (!value) return '';
+    const match = /^(?:https?:\/\/)?([^:/?#@\\%\s]+)(?::(\d{1,5}))?\/?$/iu.exec(
+      value,
+    );
+    if (
+      match &&
+      (!match[2] || (Number(match[2]) > 0 && Number(match[2]) <= 65535))
+    ) {
+      const url = /^https?:\/\//i.test(value) ? value : `http://${value}`;
+      if (outputHost(url)) return new URL(url).origin;
+    }
+  }
+  throw new BadRequestException(
+    'Укажите домен или публичный адрес HTTP(S) без пути, логина и параметров',
+  );
+}
 
 export function validateHttp(s: HttpSettings) {
   const fail = (field: string) => {
     throw new BadRequestException(`Неверная настройка HTTP: ${field}`);
   };
   if (!s || !isIPv4(s.host)) fail('IPv4');
+  if (s.publicUrl !== undefined) s.publicUrl = publicOrigin(s.publicUrl);
   for (const flag of [s.enabled, s.access?.enabled, s.playlist?.enabled])
     if (typeof flag !== 'boolean') fail('переключатель');
   for (const [field, min, max] of [

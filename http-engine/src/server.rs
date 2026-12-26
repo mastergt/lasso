@@ -20,6 +20,8 @@ use tokio::{
 #[derive(Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct Settings {
+    #[serde(default)]
+    public_url: String,
     buffer_ms: u64,
     max_clients_per_stream: usize,
     max_clients_total: usize,
@@ -80,6 +82,20 @@ impl State {
         !self.settings.access.enabled || self.networks.iter().any(|net| net.contains(&ip))
     }
     pub fn configure(&mut self, s: Settings) -> io::Result<()> {
+        if !s.public_url.is_empty() {
+            let origin = s
+                .public_url
+                .strip_prefix("http://")
+                .or_else(|| s.public_url.strip_prefix("https://"))
+                .ok_or(io::ErrorKind::InvalidInput)?;
+            if origin.is_empty()
+                || !origin
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b':'))
+            {
+                return Err(io::ErrorKind::InvalidInput.into());
+            }
+        }
         self.networks = s
             .access
             .allowed_networks
@@ -192,9 +208,14 @@ fn route(
     }
     if s.settings.playlist.enabled && path == s.settings.playlist.path {
         let mut text = String::from("#EXTM3U\n");
+        let base = if s.settings.public_url.is_empty() {
+            format!("http://{local}")
+        } else {
+            s.settings.public_url.clone()
+        };
         for ch in s.channels.values() {
             text.push_str(&format!(
-                "#EXTINF:-1,{}\nhttp://{local}{}\n",
+                "#EXTINF:-1,{}\n{base}{}\n",
                 ch.name.replace(['\r', '\n'], " "),
                 ch.path
             ));

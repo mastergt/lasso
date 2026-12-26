@@ -12,6 +12,7 @@
   function read() {
     return {
       host: el('host').value.trim(),
+      publicUrl: el('publicUrl').value.trim(),
       enabled: el('enabled').checked,
       ...Object.fromEntries(numbers.map((k) => [k, el(k).valueAsNumber])),
       access: {
@@ -24,6 +25,7 @@
   function fill() {
     const s = current.settings;
     el('enabled').checked = s.enabled;
+    el('publicUrl').value = s.publicUrl || '';
     for (const k of ['host', ...numbers]) el(k).value = s[k];
     el('restricted').checked = s.access.enabled;
     el('networks').value = s.access.allowedNetworks.join('\n');
@@ -58,7 +60,7 @@
     const { started, host, port, channels, settings } = data;
     const clients = channels.flatMap((c) => c.clients);
     const mib = channels.reduce((n, c) => n + c.bytes, 0) / 1048576;
-    const base = `http://${host === '0.0.0.0' ? location.hostname : host}:${port}`;
+    const base = data.publicUrl || `http://${host === '0.0.0.0' ? location.hostname : host}:${port}`;
     el('state').textContent = started
       ? `Работает · ${data.engine} · ${host}:${port} · с ${window.lassoTime(started)}${data.droppedBytes ? ' · Пропущено при передаче: '+data.droppedBytes+' Б' : ''}`
       : 'HTTP остановлен';

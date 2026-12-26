@@ -29,12 +29,17 @@
         <div class="row g-3">
           <label class="col-md-6">IPv4 для прослушивания *<input class="form-control" id="host" required></label>
           <label class="col-md-6">Порт *<input class="form-control" id="port" type="number" min="1" max="65535" required></label>
+          <div class="col-12">
+            <label for="publicUrl">Публичный адрес для ссылок и M3U</label>
+            <input class="form-control" id="publicUrl" placeholder="http.stream.example.ru" aria-describedby="publicUrlHelp" spellcheck="false">
+            <div class="form-text" id="publicUrlHelp">Домен без схемы означает HTTP. Можно указать https://stream.example.ru или домен с портом. Пустое поле — использовать IP и порт сервера. DNS и прокси настраиваются отдельно.</div>
+          </div>
           <label class="col-md-6">Буфер канала, мс<input class="form-control" id="bufferMs" type="number" min="100" max="10000" required></label>
           <label class="col-md-6">Ожидание восстановления, с<input class="form-control" id="clientTimeoutSec" type="number" min="1" max="120" required></label>
           <label class="col-md-6">Клиентов на канал<input class="form-control" id="maxClientsPerStream" type="number" min="1" max="1000" required></label>
           <label class="col-md-6">Клиентов всего<input class="form-control" id="maxClientsTotal" type="number" min="1" max="2000" required></label>
         </div>
-        <p class="form-text">* Изменение адреса или порта требует перезапуска HTTP-сервера. FFmpeg и UDP продолжат работу.</p>
+        <p class="form-text">* Изменение IPv4 или порта прослушивания требует перезапуска HTTP-сервера. Публичный адрес применяется при сохранении без перезапуска.</p>
       </section>
       <section id="access" class="tab-pane">
         <label><input id="restricted" type="checkbox"> Разрешить доступ только указанным сетям</label>

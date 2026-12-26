@@ -671,19 +671,26 @@ describe('HTTP and WebSocket security with real AuthModule/JWT', () => {
       httpOutputPath: '/live/actual',
       stats: { processAlive: true, status: 'Работает' },
     } as never);
-    jest.spyOn(service, 'liveHttp').mockReturnValue({
+    const live = {
       started: true,
       host: '127.0.0.1',
       port: 8081,
+      publicUrl: '',
       path: '/live/actual',
       clients: 2,
       receiving: true,
-    });
+    };
+    jest.spyOn(service, 'liveHttp').mockReturnValue(live);
     const get = () => request(app.getHttpServer()).get('/streams/1/outputs');
     await get().expect(401);
     const { text } = await get().set('Cookie', admin.cookie).expect(200);
     expect(text).toContain('udp://239.1.1.5:1234');
     expect(text).toContain('http://127.0.0.1:8081/live/actual');
+    live.publicUrl = 'http://http.stream.example.ru';
+    await get()
+      .set('Cookie', admin.cookie)
+      .expect(200)
+      .expect(/http:\/\/http\.stream\.example\.ru\/live\/actual/);
     expect(text).toContain('Клиентов: 2');
     expect(text).toContain('после перезапуска');
     expect(text).not.toContain(streamFixture().output);
