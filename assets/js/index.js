@@ -26,6 +26,28 @@ $(function () {
         .map((n) => String(n).padStart(2, '0'))
         .join(':');
   }
+  $('#mainTable').on('click', '[data-restart]', function () {
+    const { restart: number, name } = this.dataset;
+    if (
+      !confirm(
+        `Перезапустить канал ${number} «${name}» с сохранёнными настройками? Вещание кратковременно прервётся.`,
+      )
+    )
+      return;
+    const controls = $(this).closest('.actions').find('button');
+    controls.prop('disabled', true);
+    $.ajax({
+      url: '/streams/restart',
+      type: 'PUT',
+      contentType: 'application/json',
+      data: JSON.stringify({ number }),
+      success: () => location.reload(),
+      error: (xhr) => {
+        controls.prop('disabled', false);
+        alert(xhr.responseJSON?.message || 'Не удалось перезапустить канал.');
+      },
+    });
+  });
   const buttons = $('#allStartBtn, #allStopBtn');
   buttons.on('click', function () {
     const action = this.id === 'allStartBtn' ? 'start' : 'stop';

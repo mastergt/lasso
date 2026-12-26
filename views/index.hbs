@@ -66,6 +66,9 @@
                             <button class="icon-btn good" title="Запустить" aria-label="Запустить {{name}}"><svg class="icon"><use href="#i-play"/></svg></button>
                             {{/if}}
                         </form>
+                        {{#if isActive}}
+                        <button type="button" class="icon-btn restart" data-restart="{{number}}" data-name="{{name}}" title="Перезапустить" aria-label="Перезапустить {{name}}"><svg class="icon"><use href="#i-restart"/></svg></button>
+                        {{/if}}
                         {{/if}}
                         <a class="btn btn-light" href="/streams/logs?number={{number}}" aria-label="Инфо: {{name}}">Инфо</a>
                         {{#if @root.isAdmin}}

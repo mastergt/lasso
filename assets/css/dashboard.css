@@ -783,11 +783,37 @@ label,
 .actions .icon {
   width: 17px;
 }
+#mainTable .icon-btn.good {
+  background: var(--green);
+}
+#mainTable .icon-btn.danger {
+  background: var(--red);
+}
+#mainTable .icon-btn:is(.good, .danger) {
+  color: var(--surface);
+}
+#mainTable .icon-btn:is(.good, .danger) .icon {
+  fill: currentColor;
+}
+#mainTable .icon-btn.restart {
+  background: #ffcd36;
+  color: #392900;
+}
+[data-theme='dark'] #mainTable .icon-btn.restart {
+  background: #ffda65;
+  color: var(--surface);
+}
+#mainTable .icon-btn.restart .icon {
+  stroke-width: 2.5;
+}
+#mainTable .icon-btn:is(.good, .danger, .restart):hover {
+  filter: brightness(0.9);
+}
 #mainTable th:first-child {
   width: 60px;
 }
 #mainTable th:last-child {
-  width: 205px;
+  width: 244px;
   text-align: right;
   padding-right: 20px;
 }
@@ -958,7 +984,7 @@ label,
     padding-left: 10px;
   }
   #mainTable th:last-child {
-    width: 204px;
+    width: 240px;
   }
 }
 @media (max-width: 1099px) {
