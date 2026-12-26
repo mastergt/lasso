@@ -3,21 +3,44 @@ import { BlockList, isIPv4, isIPv6 } from 'node:net';
 import type { Stream } from './stream.interface';
 import { outputHost } from './output-dns';
 
-export function livePath(stream: Stream) {
+export function livePath(stream: Pick<Stream, 'number' | 'httpPath'>) {
   const path = stream.httpPath;
   if (path === undefined || path === '') return `/live/${stream.number}`;
-  if (typeof path !== 'string' || !/^\/live\/[a-zA-Z0-9_-]{1,80}$/.test(path))
-    throw new BadRequestException(
-      'Укажите путь /live/имя (латиница, цифры, дефис, подчёркивание)',
-    );
-  return path;
+  if (
+    typeof path === 'string' &&
+    /^\/(?!\/)/.test(path) &&
+    !/[?#\\\p{Cc}]/u.test(path)
+  ) {
+    try {
+      const parts = path.split('/').map(decodeURIComponent);
+      if (
+        parts.every(
+          (part) => part !== '.' && part !== '..' && !/[/\\\p{Cc}]/u.test(part),
+        )
+      ) {
+        // Use the same escaped path that a browser sends, including UTF-8 names.
+        return new URL('http://localhost' + path.replaceAll(' ', '%20'))
+          .pathname;
+      }
+    } catch (error) {
+      if (!(error instanceof URIError)) throw error;
+    }
+  }
+  throw new BadRequestException(
+    'Укажите путь от / без параметров, фрагмента и переходов между каталогами, например /channel/mujskoe_kino',
+  );
 }
 
-export function validatePaths(streams: Stream[]) {
+export function validatePaths(
+  streams: Pick<Stream, 'number' | 'httpEnabled' | 'httpPath'>[],
+  playlist?: HttpSettings['playlist'],
+) {
   const paths = new Set<string>();
   for (const stream of streams) {
     const path = livePath(stream);
     if (!stream.httpEnabled) continue;
+    if (playlist?.enabled && playlist.path === path)
+      throw new BadRequestException(`HTTP-путь ${path} занят плейлистом`);
     if (paths.has(path))
       throw new BadRequestException(`HTTP-путь ${path} уже занят`);
     paths.add(path);

@@ -90,8 +90,8 @@
                                     <a href="/streaming" target="_blank">{{#if endpoint.started}}Сервер работает · клиентов: {{clients}}{{else}}Сервер остановлен{{/if}}</a>
                                 </div>
                                 <label for="httpPath" class="form-label">Путь канала</label>
-                                <input id="httpPath" name="httpPath" class="form-control" value="{{stream.httpPath}}" pattern="/live/[a-zA-Z0-9_\-]{1,80}" title="/live/ntv — латиница, цифры, дефис или подчёркивание">
-                                <div class="form-text">Оставьте пустым для пути по номеру канала или задайте свой, например /live/ntv.</div>
+                                <input id="httpPath" name="httpPath" class="form-control" value="{{stream.httpPath}}">
+                                <div class="form-text">Укажите путь от /, например /kino или /channel/mujskoe_kino. Общий префикс добавляется автоматически. Пустое поле — /live/номер.</div>
                                 <div class="input-group mt-2">
                                     <input class="form-control" id="httpUri" aria-label="Адрес HTTP" data-mode="{{endpoint.mode}}" data-host="{{endpoint.host}}" data-host6="{{endpoint.host6}}" data-port="{{endpoint.port}}" data-public-url="{{endpoint.publicUrl}}" readonly>
                                     <button type="button" class="btn btn-outline-secondary" data-copy="httpUri">Копировать</button>

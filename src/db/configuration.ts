@@ -8,7 +8,11 @@ import {
 } from '../options/options.interface';
 import { Profile } from '../profiles/profiles.interface';
 import { MediaPolicy } from '../streams/media-policy';
-import { validateHttp, validatePaths } from '../streams/http-settings';
+import {
+  defaults,
+  validateHttp,
+  validatePaths,
+} from '../streams/http-settings';
 import { normalizeStreamNumber } from '../streams/stream-number';
 import { normalizeOutput } from '../streams/output-dns';
 import { Stream } from '../streams/stream.interface';
@@ -233,6 +237,6 @@ export function readConfiguration(
       stream.httpEnabled,
     );
   }
-  validatePaths(data.streams);
+  validatePaths(data.streams, (settings.httpServer ?? defaults).playlist);
   return data;
 }

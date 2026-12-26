@@ -150,6 +150,24 @@ describe('Streams and profiles HTTP (isolated)', () => {
     expect(memory.adapter.writeAsync).not.toHaveBeenCalled();
   });
 
+  it('creates an HTTP channel with a custom path from the form', async () => {
+    const httpPath = '/channel/mujskoe_kino';
+    await request(app.getHttpServer())
+      .post('/streams/create')
+      .type('form')
+      .send({
+        ...streamFixture(3),
+        outputControls: '1',
+        httpEnabled: 'on',
+        httpPath,
+      })
+      .expect(302);
+    expect(memory.saved().streams[2]).toMatchObject({
+      httpEnabled: true,
+      httpPath,
+    });
+  });
+
   it('creates a stream with a numeric ID from a form', async () => {
     await request(app.getHttpServer())
       .post('/streams/create')

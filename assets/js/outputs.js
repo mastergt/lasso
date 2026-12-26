@@ -29,9 +29,22 @@
             el('noOutput').hidden = !missing;
             udp.setCustomValidity(missing ? 'Выберите хотя бы один выход' : '');
             path.placeholder = `/live/${number.value || 'номер'}`;
-            preview.value = base && (path.value || number.value) ? base + (path.value || path.placeholder) : '';
+            let route = path.value || (number.value ? path.placeholder : '');
+            path.setCustomValidity('');
+            if (route) {
+                try {
+                    if (!/^\/(?!\/)/.test(route) || /[?#\\\p{Cc}]/u.test(route) ||
+                        route.split('/').map(decodeURIComponent).some(part => part === '.' || part === '..' || /[/\\\p{Cc}]/u.test(part)))
+                        throw new URIError();
+                    route = new URL(location.origin + route.replaceAll(' ', '%20')).pathname;
+                } catch {
+                    route = '';
+                    path.setCustomValidity('Укажите путь от / без параметров, фрагмента и переходов между каталогами.');
+                }
+            }
+            preview.value = base && route ? base + route : '';
             if (!base) preview.placeholder = 'Укажите публичный адрес сервера';
-            if (other) el('httpUri6').value = preview.value ? other + (path.value || path.placeholder) : '';
+            if (other) el('httpUri6').value = preview.value ? other + route : '';
             form.querySelectorAll('[data-copy]').forEach(b=>b.disabled = !http.checked || !preview.value || !path.validity.valid);
             if (warning) warning.hidden = original === selection();
         }

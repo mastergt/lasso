@@ -12,6 +12,7 @@ import {
   defaults,
   HttpSettings,
   validateHttp,
+  validatePaths,
   bindings,
   authority,
   listenConfig,
@@ -170,6 +171,11 @@ export class HttpStreamer {
     }
   }
   checkPath(id: number, path: string) {
+    if (this.active.playlist.enabled && this.active.playlist.path === path)
+      throw new ConflictException(`HTTP-путь ${path} занят плейлистом`);
+    this.checkChannelPath(path, id);
+  }
+  private checkChannelPath(path: string, id?: number) {
     for (const [other, ch] of this.channels)
       if (other !== id && ch.path === path)
         throw new ConflictException(
@@ -419,6 +425,18 @@ export class HttpStreamer {
   }
   async change(action: string, settings?: HttpSettings) {
     return this.db.mutations.run(async () => {
+      if (settings && (action === 'apply' || action === 'save')) {
+        this.check(settings);
+        const { playlist } = settings;
+        if (
+          playlist.enabled &&
+          (!this.active.playlist.enabled ||
+            playlist.path !== this.active.playlist.path)
+        ) {
+          this.checkChannelPath(playlist.path);
+          validatePaths(await this.db.storage.getData('/streams'), playlist);
+        }
+      }
       if (this.core?.path) {
         if (action === 'stop') return this.remote('stop');
         if (action === 'restart') {
@@ -429,7 +447,6 @@ export class HttpStreamer {
         }
         if (!settings || !['save', 'apply'].includes(action))
           throw new BadRequestException();
-        this.check(settings);
         const previous = { ...this.active, enabled: this.running };
         const next =
           action === 'save'
@@ -450,7 +467,6 @@ export class HttpStreamer {
       }
       if (action === 'save' || action === 'apply') {
         if (!settings) throw new BadRequestException();
-        this.check(settings);
         const save = async () => {
           await this.db.storage.push('/settings/httpServer', settings);
         };

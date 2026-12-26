@@ -8,6 +8,8 @@ import { HttpStreamer } from './http-streamer';
 import {
   authority,
   bindings,
+  livePath,
+  validatePaths,
   defaults,
   normalizePublicUrl,
   validateHttp,
@@ -32,6 +34,38 @@ function client(ch: TsChannel, slow = false) {
 }
 
 describe('MPEG-TS HTTP', () => {
+  it('accepts custom paths and escapes names for HTTP delivery', () => {
+    const path = (httpPath: string) => livePath({ number: 42, httpPath });
+    expect(path('')).toBe('/live/42');
+    for (const value of [
+      '/kino',
+      '/channel/mujskoe_kino',
+      '/tv/a/b-2.ts',
+      '/film+1',
+      '/a%20b',
+    ])
+      expect(path(value)).toBe(value);
+    expect(path('/Моё кино')).toBe('/' + encodeURIComponent('Моё кино'));
+    for (const value of [
+      '//host/x',
+      'x',
+      '/a/..',
+      '/%2e%2e/b',
+      '/a%2fb',
+      '/a?x',
+      '/x#y',
+      '/a\\b',
+      '/bad%',
+      '/x%0a',
+    ])
+      expect(() => path(value)).toThrow();
+    expect(() =>
+      validatePaths(
+        [{ number: 1, httpEnabled: true, httpPath: '/playlist.m3u' }],
+        defaults.playlist,
+      ),
+    ).toThrow(/плейлистом/);
+  });
   it('keeps old configurations IPv4-only and uses separate ACLs', () => {
     expect(bindings(defaults)).toEqual([{ family: 'ipv4', host: '127.0.0.1' }]);
     const config = { ...defaults, mode: 'dual' as const, host6: '::1' };
