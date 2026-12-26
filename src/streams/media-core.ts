@@ -64,32 +64,23 @@ export function reservePolicy(
       ? selected.preferredUri
       : undefined;
   const monitor = media && !!(stream.httpEnabled || multicast);
-  const limits =
-    monitor && quality
-      ? {
-          interval: quality.interval,
-          seconds: quality.seconds,
-          minKbps: quality.minKbps,
-          maxCc: quality.maxCc,
-          maxPes: quality.maxPes,
-          failover:
-            profile.mode === 'channel' &&
-            !!selected?.failover &&
-            !selected.paused,
-          preferred:
-            profile.mode !== 'observe' && !selected?.paused && !preferred
-              ? selected?.preferredUri
-              : undefined,
-        }
-      : undefined;
-  if (!interval && !preferred && !monitor) return;
+  if (!interval && !quality && !monitor) return;
   return {
-    refresh: interval,
+    refresh: quality?.interval ?? interval,
     interval: preferred ? quality.interval : 0,
     preferred,
     monitor,
     multicast,
-    limits,
+    timeout: quality?.timeout ?? 5,
+    failures: quality?.failures ?? 2,
+    successes: quality?.successes ?? 2,
+    failover: !!(
+      monitor &&
+      profile?.mode === 'channel' &&
+      selected?.failover &&
+      !selected.paused
+    ),
+    target: selected?.preferredUri,
     inputs: active.map((i) => i.uri),
     scheduled: active
       .filter((i) => i.scheduled && !i.scheduled.status)
@@ -145,8 +136,6 @@ export type Snapshot = {
     quality?: {
       outputs: number;
       degraded: number;
-      checks: number;
-      eligible: number;
       switches: number;
       errors: number;
     };
@@ -172,6 +161,11 @@ const labels = {
 
 @Injectable()
 export class MediaCore {
+  // A restored channel may already be broadcasting before NestJS attaches.
+  private liveInputs = new Set<string>();
+  inputOccupied(uri: string) {
+    return !this.online || this.liveInputs.has(uri);
+  }
   readonly path: string;
   readonly engines = new Map<number, CoreEngine>();
   web?: (s?: Snapshot) => void;
@@ -248,6 +242,9 @@ export class MediaCore {
         policies,
       });
       if (version !== this.version || this.closed) return;
+      this.liveInputs = new Set(
+        snap.streams.filter((row) => row.pid).map((row) => row.currentUri),
+      );
       this.online = true;
       this.corePid = snap.corePid;
       await this.syncCalendar().catch(() => {
@@ -381,7 +378,6 @@ export class CoreEngine {
     const tap = (this.tap = this.monitor.open(
       this.number,
       this.httpOutputPath ? undefined : this.outputUri,
-      undefined,
       this.uri,
     ));
     if (tap && this.httpOutputPath) {

@@ -2,6 +2,7 @@ import { FfprobeResult } from './stream.interface';
 
 type Consumer = (result: FfprobeResult) => void;
 interface Task {
+  timeout: number;
   uri: string;
   controller: AbortController;
   consumers: Set<Consumer>;
@@ -19,9 +20,6 @@ export class ProbeQueue {
   private readonly tasks = new Map<string, Task>();
   private readonly pending: Task[] = [];
   private active = 0;
-  has(uri: string) {
-    return this.tasks.has(uri);
-  }
 
   get metrics() {
     return {
@@ -34,15 +32,24 @@ export class ProbeQueue {
     private readonly run: (
       uri: string,
       signal: AbortSignal,
+      timeout: number,
     ) => Promise<FfprobeResult>,
   ) {}
 
-  check(uri: string, signal: AbortSignal): Promise<FfprobeResult> {
+  cancel(uri: string) {
+    const task = this.tasks.get(uri);
+    if (!task) return;
+    task.controller.abort();
+    for (const finish of task.consumers) finish(cancelled);
+    if (!task.running) this.tasks.delete(uri);
+  }
+  check(uri: string, signal: AbortSignal, timeout = 5): Promise<FfprobeResult> {
     if (signal.aborted) return Promise.resolve(cancelled);
     let task = this.tasks.get(uri);
     if (task?.controller.signal.aborted) return Promise.resolve(cancelled);
     if (!task) {
       task = {
+        timeout,
         uri,
         controller: new AbortController(),
         consumers: new Set(),
@@ -82,7 +89,7 @@ export class ProbeQueue {
   private async execute(task: Task) {
     let result: FfprobeResult;
     try {
-      result = await this.run(task.uri, task.controller.signal);
+      result = await this.run(task.uri, task.controller.signal, task.timeout);
     } catch {
       result = { isSuccess: false, data: [], reason: 'system' };
     }

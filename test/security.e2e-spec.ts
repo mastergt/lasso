@@ -660,7 +660,7 @@ describe('HTTP and WebSocket security with real AuthModule/JWT', () => {
     await post()
       .set('X-CSRF-Token', admin.csrf)
       .send({ action: 'start', id })
-      .expect(503);
+      .expect(201);
   });
 
   it('shows active UDP and HTTP while saved changes wait for restart', async () => {

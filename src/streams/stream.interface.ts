@@ -23,6 +23,8 @@ export interface StreamInput {
   isBroken: boolean;
   isActive: boolean;
   lastTimeCheck: number;
+  lastSuccess?: number;
+  probeStreak?: number;
   streams?: string[];
   scheduled?: SwitchTask;
 }
@@ -51,6 +53,9 @@ export interface LogStream {
   inputs: LogStreamInput[];
 }
 export interface LogStreamInput extends StreamInput {
+  live?: boolean;
+  canCheck?: boolean;
+  probeLabel?: string;
   preferred?: boolean;
   diagnosticId?: string;
   trclass: string;

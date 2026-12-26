@@ -43,7 +43,7 @@ export class ReserveScheduler {
   private readonly log = new Logger(ReserveScheduler.name);
   private timer?: NodeJS.Timeout;
   private revision = 0;
-  private confirmed = new Map<number, symbol>();
+  private confirmed = new Map<number, { session: symbol; count: number }>();
   private readonly policies = new Map<number, symbol>();
   private readonly reset = (number: number) => {
     this.confirmed.delete(number);
@@ -91,7 +91,6 @@ export class ReserveScheduler {
   };
   private async sweep(settings: ReserveQuality, revision: number) {
     const configured = await this.streams.findAllStreams();
-    const seen = new Set<string>();
     for (const stream of configured) {
       if (revision !== this.revision) return;
       const previous = this.confirmed.get(stream.number);
@@ -108,7 +107,7 @@ export class ReserveScheduler {
       );
       for (const input of candidates) {
         if (revision !== this.revision) return;
-        if (!input.isActive || seen.has(input.uri)) continue;
+        if (!input.isActive) continue;
         const id = diagnosticId(stream.number, input);
         // Earlier checks can take minutes. Re-read the configuration and live
         // selection just before opening each individual connection.
@@ -117,7 +116,7 @@ export class ReserveScheduler {
         if (revision !== this.revision) return;
         if (
           !current?.isActive ||
-          !this.streams.findRunningStream(stream.number)?.stats.isRunning ||
+          !this.streams.findRunningStream(stream.number) ||
           online.some(
             (engine) => engine.stats.processAlive && engine.uri === input.uri,
           )
@@ -128,7 +127,6 @@ export class ReserveScheduler {
           const session = engine.session;
           const policy = current.automation;
           const completed = this.checks.start(current, id, profile.settings);
-          seen.add(input.uri);
           await completed;
           if (revision !== this.revision) return;
           if (
@@ -145,17 +143,14 @@ export class ReserveScheduler {
           if (!result?.automatic || !result.eligible) continue;
           const returning = input.uri === policy.preferredUri;
           if (returning) {
-            this.confirmed.set(stream.number, session);
-            if (previous !== session) {
-              result.decision = 'Возврат: первая успешная проверка из двух';
+            const count =
+              previous?.session === session ? previous.count + 1 : 1;
+            this.confirmed.set(stream.number, { session, count });
+            if (count < profile.settings.successes) {
+              result.decision = `Возврат: ${count} из ${profile.settings.successes}`;
               continue;
             }
-          } else if (
-            profile.mode !== 'channel' ||
-            !policy.failover ||
-            !result.samples
-          )
-            continue;
+          } else if (profile.mode !== 'channel' || !policy.failover) continue;
           if (engine.stableFor < 120000) {
             result.decision = 'Ожидание двух минут работы текущего входа';
             continue;

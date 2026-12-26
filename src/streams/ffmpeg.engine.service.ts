@@ -443,7 +443,6 @@ export class FfmpegEngineService {
     const tap = this.monitor?.open(
       this.number,
       media ? undefined : output,
-      undefined,
       this.uri,
     );
     const readMedia = (data: Buffer) => {

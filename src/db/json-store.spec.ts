@@ -52,7 +52,7 @@ describe('isolated JSON storage', () => {
     ).rejects.toThrow('несуществующий');
     await expect(
       options.setReserveQuality({ ...plan, interval: 0 }),
-    ).rejects.toThrow('пороги');
+    ).rejects.toThrow('параметры FFprobe');
     expect(applied).not.toHaveBeenCalled();
     await options.setReserveQuality(plan);
     expect(applied).toHaveBeenCalledWith(plan);

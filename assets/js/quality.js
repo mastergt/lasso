@@ -108,6 +108,8 @@
       `${data.source || '—'} · PostgreSQL: ${data.database} · Потеряно замеров по системе: ${data.lost} · Пропущено байт диагностики канала: ${data.dropped || 0}`,
     );
     el('Live').hidden = !r;
+    const codecs = r?.pids.filter(p => ['audio','video'].includes(p.type)).map(p=>p.codec).join(' · ');
+    for(const label of document.querySelectorAll('[data-output-codecs]'))label.textContent=codecs?'Выход: '+codecs:'';
     if (!r) return;
     tracks(r, data);
     set('Rate', mb(r.bps));

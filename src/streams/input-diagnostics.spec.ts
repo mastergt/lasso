@@ -1,143 +1,77 @@
-import { EventsService } from '../events/events.service';
+import { EventEmitter } from 'node:events';
 import { streamFixture } from '../../test/support/fixtures';
-import { InputDiagnostics, diagnosticId } from './input-diagnostics';
-import { MediaMonitor, ChannelQuality } from './media-monitor';
-import { AnalyserService } from './analyser.service';
+import { InputDiagnostics, diagnosticId, inputRows } from './input-diagnostics';
 
-describe('isolated input checks', () => {
-  const events = new EventsService();
+describe('reserve FFprobe', () => {
+  const stream = streamFixture(),
+    input = stream.inputs[0],
+    id = diagnosticId(stream.number, input);
+  const events = { eventPipe: new EventEmitter() };
+  const inspectUri = jest.fn(),
+    recordProbes = jest.fn(),
+    inputOccupied = jest.fn();
+  const service = { inputOccupied, recordProbes, findRunningStream: jest.fn() };
   let checks: InputDiagnostics;
-  const close = jest.fn();
-  const open = jest.fn(() => ({ close, connected: () => true }));
-  const inspectUri = jest.fn();
-  const stream = streamFixture();
-  stream.inputs[0].uri = 'udp://239.1.1.1:5555';
-  stream.inputs[1].uri = 'https://example.invalid/live.m3u8?token=hidden';
-  const [udp, hls] = stream.inputs.map((i) => diagnosticId(1, i));
   beforeEach(() => {
-    jest.useFakeTimers();
-    jest.clearAllMocks();
+    jest.resetAllMocks();
     checks = new InputDiagnostics(
-      { open, overview: () => ({ online: true }) } as unknown as MediaMonitor,
-      {
-        inspectUri,
-        reserveDiagnostic: () => true,
-        releaseDiagnostic: jest.fn(),
-      } as unknown as AnalyserService,
+      service as never,
+      { inspectUri } as never,
       events,
     );
   });
-  afterEach(() => {
-    checks.onModuleDestroy();
-    jest.useRealTimers();
+  afterEach(() => checks.onModuleDestroy());
+  it('rejects a stale command or any URI in use before starting FFprobe', () => {
+    expect(() => checks.start(stream, 'stale')).toThrow();
+    inputOccupied.mockReturnValue(true);
+    expect(() => checks.start(stream, id)).toThrow();
+    expect(inspectUri).not.toHaveBeenCalled();
   });
-  const plan = {
-    enabled: true,
-    channels: [1],
-    interval: 1,
-    seconds: 5,
-    minKbps: 1000,
-    maxCc: 2,
-    maxPes: 0,
-  };
-  it('applies thresholds to automatic samples without changing the source', async () => {
-    const before = structuredClone(stream);
-    const done = checks.start(stream, udp, plan);
-    const receive = (
-      open.mock.calls[0] as unknown as [
-        number,
-        string,
-        (q: ChannelQuality) => void,
-      ]
-    )[2];
-    const current = {
-      cc: 2,
-      tei: 0,
-      pes: 0,
-      psi: 0,
-      pcrErrors: 0,
-      syncBytes: 0,
-      bps: 900000,
-      pids: [],
-    };
-    receive({ state: 'Ошибки MPEG-TS', current } as ChannelQuality);
-    receive({ state: 'Ошибки MPEG-TS', current } as ChannelQuality);
-    jest.advanceTimersByTime(5000);
-    await done;
-    expect(checks.list(1)[0]).toMatchObject({
-      automatic: true,
-      meanKbps: 900,
-      verdict: 'Отклонения: низкий битрейт, CC',
+  it('moves the check button on source change', () => {
+    for (const selected of stream.inputs) {
+      service.findRunningStream.mockReturnValue({
+        uri: selected.uri,
+        stats: { processAlive: true, isRunning: true },
+      });
+      expect(
+        inputRows(stream, service as never)
+          .filter((i) => i.canCheck)
+          .map((i) => i.uri),
+      ).not.toContain(selected.uri);
+    }
+  });
+  it('saves the tracks and uses the configured deadline', async () => {
+    const data = ['video: h264', 'audio: aac'];
+    inspectUri.mockResolvedValue({ isSuccess: true, data });
+    await checks.start(stream, id, {
+      enabled: true,
+      channels: [1],
+      interval: 1,
+      timeout: 3,
     });
-    expect(stream).toEqual(before);
-  });
-  it('preempts the scheduled connection when FFmpeg needs the source', async () => {
-    const done = checks.start(stream, udp, plan);
-    events.eventPipe.emit('beforeInputLaunch', stream.inputs[0].uri);
-    await done;
-    expect(close).toHaveBeenCalledTimes(1);
-    expect(checks.list(1)[0].message).toContain('вещания');
-  });
-  it('collects independent input errors, closes and expires samples', () => {
-    checks.start(stream, udp);
-    const receive = (
-      open.mock.calls[0] as unknown as [
-        number,
-        string,
-        (q: ChannelQuality) => void,
-      ]
-    )[2];
-    const report = {
-      state: 'Ошибки MPEG-TS',
-      current: {
-        cc: 2,
-        tei: 1,
-        pes: 0,
-        psi: 0,
-        pcrErrors: 1,
-        syncBytes: 0,
-        bps: 2e6,
-        pids: [{ pid: 256, type: 'video', codec: 'H.264' }],
-      },
-    } as ChannelQuality;
-    receive(report);
-    receive(report);
-    expect(checks.list(1)[0]).toMatchObject({
-      samples: 2,
-      errors: { cc: 4, tei: 2, pcr: 2 },
-      tracks: ['256: H.264'],
-    });
-    expect(() => checks.start(stream, udp)).toThrow('уже проверяется');
-    jest.advanceTimersByTime(30000);
-    expect(close).toHaveBeenCalledTimes(1);
-    jest.advanceTimersByTime(300000);
-    expect(checks.list(1)).toEqual([]);
-  });
-  it('uses the existing probe queue for HLS without changing source health', async () => {
-    const before = structuredClone(stream);
-    inspectUri.mockResolvedValue({ isSuccess: true, data: ['audio: aac'] });
-    checks.start(stream, hls);
-    await Promise.resolve();
-    expect(checks.list(1)[0].tracks).toEqual(['audio: aac']);
-    expect(JSON.stringify(checks.list(1))).not.toContain('hidden');
-    expect(open).not.toHaveBeenCalled();
-    expect(stream).toEqual(before);
-  });
-  it('cancels checks on edit, rejects stale ids and caps concurrent connections', () => {
-    inspectUri.mockReturnValue(new Promise(() => {}));
-    checks.start(stream, udp);
-    checks.start(stream, hls);
-    const other = streamFixture(2);
-    expect(() => checks.start(other, diagnosticId(2, other.inputs[0]))).toThrow(
-      'две проверки',
+    expect(inspectUri).toHaveBeenCalledWith(
+      input.uri,
+      expect.any(AbortSignal),
+      3,
     );
-    const edited = structuredClone(stream);
-    edited.inputs[0].uri = 'udp://239.1.1.2:5555';
-    events.eventPipe.emit('updateStream', edited);
-    expect(close).toHaveBeenCalled();
-    expect(() => checks.start(edited, udp)).toThrow('изменился');
-    events.eventPipe.emit('configurationReplaced');
-    expect(checks.list(1)).toEqual([]);
+    expect(recordProbes.mock.calls[0][1].get(input.uri).data).toEqual(data);
+    expect(checks.list(stream.number)[0].eligible).toBe(true);
+  });
+  it.each(['invalid', 'system', 'cancelled'])(
+    'ignores a %s diagnostic failure',
+    async (reason) => {
+      inspectUri.mockResolvedValue({ reason, isSuccess: false, data: [] });
+      await checks.start(stream, id);
+      expect(recordProbes).not.toHaveBeenCalled();
+    },
+  );
+  it('preempts manual probes on launch and ignores late replies', async () => {
+    inspectUri.mockResolvedValue({ isSuccess: true, data: ['audio: aac'] });
+    const pending = checks.start(stream, id);
+    expect(() => checks.start(stream, id)).toThrow();
+    events.eventPipe.emit('beforeInputLaunch', input.uri);
+    await pending;
     expect(inspectUri.mock.calls[0][1].aborted).toBe(true);
+    expect(recordProbes).not.toHaveBeenCalled();
   });
 });

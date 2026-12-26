@@ -41,7 +41,7 @@ describe('independent FFmpeg supervisor', () => {
     channel.inputs[0].scheduled.at = '09:15';
     expect(calendarTasks([channel])).toEqual([]);
   });
-  it('sends independent MPEG-TS limits and suppresses decisions while paused', () => {
+  it('sends FFprobe policy and suppresses decisions while paused', () => {
     const channel = streamFixture();
     channel.httpEnabled = true;
     channel.automation = {
@@ -50,32 +50,32 @@ describe('independent FFmpeg supervisor', () => {
       paused: false,
     };
     const policy = reservePolicy(channel, { reserveQuality }, true);
-    expect(policy.limits).toMatchObject({
+    expect(policy).toMatchObject({
       failover: true,
-      preferred: channel.inputs[1].uri,
-      minKbps: 1,
-      maxCc: 0,
-      maxPes: 0,
-      seconds: 10,
+      timeout: 5,
+      failures: 2,
+      successes: 2,
     });
     expect(policy.preferred).toBeUndefined();
     channel.automation.paused = true;
     const paused = reservePolicy(channel, { reserveQuality }, true);
-    expect(paused.limits.failover).toBe(false);
-    expect(paused.limits.preferred).toBeUndefined();
+    expect(paused.failover).toBe(false);
+    expect(paused.preferred).toBeUndefined();
     expect(paused.monitor).toBe(true);
   });
   it('only delegates preferred return with explicit permission and a live schedule', () => {
     const channel = streamFixture(1);
     const preferredUri = channel.inputs[0].uri;
     channel.automation = { paused: false, preferredUri, failover: true };
-    expect(reservePolicy(channel, { reserveQuality })).toBeUndefined();
+    expect(
+      reservePolicy(channel, { reserveQuality })?.preferred,
+    ).toBeUndefined();
     channel.automation.offlineReturn = true;
     channel.inputs[1].scheduled = { at: '2027-01-01T00:00:00.000Z' };
     expect(reservePolicy(channel, { reserveQuality })).toMatchObject({
       preferred: preferredUri,
       interval: 5,
-      refresh: 0,
+      refresh: 5,
       scheduled: [1798761600],
     });
     expect(
@@ -94,17 +94,24 @@ describe('independent FFmpeg supervisor', () => {
       refreshStreams: { enabled: true, interval: 2 },
     });
     expect(paused?.preferred).toBeUndefined();
-    expect(paused?.refresh).toBe(2);
+    expect(paused?.refresh).toBe(5);
     channel.automation.paused = false;
     channel.inputs[0].isActive = false;
-    expect(reservePolicy(channel, { reserveQuality })).toBeUndefined();
+    expect(
+      reservePolicy(channel, { reserveQuality })?.preferred,
+    ).toBeUndefined();
   });
   it('sends a controller heartbeat and explicitly clears disabled policies', async () => {
     const { core, call, engine } = setup();
     core.settings = async () => ({});
-    call.mockResolvedValue({ streams: [] });
+    expect(core.inputOccupied('free')).toBe(true);
+    call.mockResolvedValue({
+      streams: [{ number: 42, pid: 123, currentUri: 'restored' }],
+    });
     jest.spyOn(engine, 'missing').mockImplementation(() => undefined);
     await core.onApplicationBootstrap();
+    expect(core.inputOccupied('restored')).toBe(true);
+    expect(core.inputOccupied('free')).toBe(false);
     core.onModuleDestroy();
     expect(call).toHaveBeenCalledWith({
       op: 'status',

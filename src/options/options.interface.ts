@@ -14,14 +14,25 @@ export interface ReserveQuality {
   enabled: boolean;
   channels: number[];
   interval: number;
-  seconds: number;
-  minKbps: number;
-  maxCc: number;
-  maxPes: number;
+  timeout?: number;
+  failures?: number;
+  successes?: number;
+  // Legacy snapshot fields accepted for compatibility.
+  seconds?: number;
+  minKbps?: number;
+  maxCc?: number;
+  maxPes?: number;
 }
 export type ReserveProfile = Pick<
   ReserveQuality,
-  'channels' | 'seconds' | 'minKbps' | 'maxCc' | 'maxPes'
+  | 'channels'
+  | 'timeout'
+  | 'failures'
+  | 'successes'
+  | 'seconds'
+  | 'minKbps'
+  | 'maxCc'
+  | 'maxPes'
 > & {
   name: string;
   mode: 'observe' | 'return' | 'channel';
@@ -46,6 +57,9 @@ function validProfiles(plan: ReserveQuality) {
             'name',
             'mode',
             'channels',
+            'timeout',
+            'failures',
+            'successes',
             'seconds',
             'minKbps',
             'maxCc',
@@ -56,6 +70,9 @@ function validProfiles(plan: ReserveQuality) {
         enabled: false,
         interval: plan.interval,
         channels: p.channels,
+        timeout: p.timeout,
+        failures: p.failures,
+        successes: p.successes,
         seconds: p.seconds,
         minKbps: p.minKbps,
         maxCc: p.maxCc,
@@ -83,15 +100,12 @@ export function reserveFor(plan: ReserveQuality | undefined, number: number) {
     return;
   const profile = plan.profiles?.find((p) => p.channels.includes(number));
   return {
-    settings: profile
-      ? {
-          ...plan,
-          seconds: profile.seconds,
-          minKbps: profile.minKbps,
-          maxCc: profile.maxCc,
-          maxPes: profile.maxPes,
-        }
-      : plan,
+    settings: {
+      ...plan,
+      timeout: profile?.timeout ?? plan.timeout ?? 5,
+      failures: profile?.failures ?? plan.failures ?? 2,
+      successes: profile?.successes ?? plan.successes ?? 2,
+    },
     name: profile?.name,
     mode: profile?.mode ?? 'channel',
   };
@@ -109,10 +123,13 @@ export function validReserveQuality(v: ReserveQuality): boolean {
     new Set(v.channels).size === v.channels.length &&
     v.channels.every((n) => Number.isSafeInteger(n) && n > 0) &&
     range(v.interval, 1, 1440) &&
-    range(v.seconds, 5, 30) &&
-    range(v.minKbps, 0, 1000000) &&
-    range(v.maxCc, 0, 1000000) &&
-    range(v.maxPes, 0, 1000000) &&
+    range(v.timeout ?? 5, 2, 15) &&
+    range(v.failures ?? 2, 1, 10) &&
+    range(v.successes ?? 2, 1, 10) &&
+    range(v.seconds ?? 5, 5, 30) &&
+    range(v.minKbps ?? 0, 0, 1000000) &&
+    range(v.maxCc ?? 0, 0, 1000000) &&
+    range(v.maxPes ?? 0, 0, 1000000) &&
     validProfiles(v)
   );
 }

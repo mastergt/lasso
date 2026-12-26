@@ -23,6 +23,7 @@ mod tests {
     #[test]
     fn failed_probe_resets_confirmation_and_schedule_blocks_return() {
         let mut checks = Checks::default();
+        checks.policy.successes = 2;
         assert!(!checks.confirm(true, STABLE, 1000));
         assert!(!checks.confirm(false, STABLE, 1001));
         assert!(!checks.confirm(true, STABLE, 1002));
@@ -37,9 +38,9 @@ mod tests {
         let mut c = Checks::restore(
             &json!({"preferred":"a","interval":3,"refresh":7,"scheduled":[],"inputs":["a","b"]}),
         );
-        c.confirmed = true;
+        c.confirmed = 1;
         let restored = Checks::restore(&json!(c.policy));
-        assert!(!restored.confirmed);
+        assert_eq!(restored.confirmed, 0);
         assert_eq!(restored.interval("a"), 3);
         assert_eq!(restored.interval("b"), 7);
         assert_eq!(restored.interval("removed"), 0);
@@ -59,7 +60,14 @@ pub struct Policy {
     #[serde(default)]
     multicast: bool,
     #[serde(default)]
-    limits: Option<quality::Limits>,
+    failover: bool,
+    target: Option<String>,
+    #[serde(default = "five")]
+    timeout: u64,
+    #[serde(default = "two")]
+    failures: u8,
+    #[serde(default = "two")]
+    successes: u8,
     refresh: u64,
     interval: u64,
     preferred: Option<String>,
@@ -69,32 +77,39 @@ pub struct Policy {
 
 #[derive(Default)]
 pub struct Checks {
-    quality_due: BTreeMap<usize, Instant>,
-    quality_confirmed: bool,
+    streaks: BTreeMap<usize, i16>,
     pub policy: Policy,
-    pub confirmed: bool,
+    pub confirmed: u8,
     due: BTreeMap<usize, Instant>,
+}
+fn five() -> u64 {
+    5
+}
+fn two() -> u8 {
+    2
 }
 impl Checks {
     pub fn pause(&mut self) {
         self.reset_quality();
-        self.confirmed = false;
+        self.confirmed = 0;
         self.due.clear();
         self.policy.preferred = None;
         self.policy.interval = 0;
-        if let Some(limits) = self.policy.limits.as_mut() {
-            limits.pause()
-        }
+        self.policy.failover = false;
     }
     pub fn reset_quality(&mut self) {
-        self.quality_due.clear();
-        self.quality_confirmed = false;
+        self.streaks.clear();
+        self.due.clear();
     }
     pub fn restore(value: &Value) -> Self {
         let policy = serde_json::from_value::<Policy>(value.clone())
             .ok()
             .filter(|p| p.refresh <= 86400 && p.interval <= 1440)
-            .filter(|p| p.limits.as_ref().is_none_or(quality::Limits::valid))
+            .filter(|p| {
+                (2..=15).contains(&p.timeout)
+                    && (1..=10).contains(&p.failures)
+                    && (1..=10).contains(&p.successes)
+            })
             .unwrap_or_default();
         Self {
             policy,
@@ -115,8 +130,12 @@ impl Checks {
         self.policy.interval > 0 && self.policy.preferred.as_deref() == Some(uri)
     }
     fn confirm(&mut self, success: bool, stable: Duration, current: u64) -> bool {
-        let previous = std::mem::replace(&mut self.confirmed, success);
-        previous
+        self.confirmed = if success {
+            self.confirmed.saturating_add(1)
+        } else {
+            0
+        };
+        self.confirmed >= self.policy.successes.max(1)
             && success
             && stable >= STABLE
             && !self
@@ -154,6 +173,8 @@ struct Probe {
     index: usize,
     pid: Option<u32>,
     cancelled: bool,
+    timeout: Duration,
+    timed_out: bool,
 }
 
 fn media(bytes: &[u8]) -> Option<bool> {
@@ -177,6 +198,10 @@ impl Probe {
             "error",
             "-protocol_whitelist",
             "http,https,tcp,tls,udp,rtp,rtsp,rtmp,srt,crypto",
+            "-analyzeduration",
+            "1000000",
+            "-probesize",
+            "1048576",
             "-show_entries",
             "stream=index,codec_type,codec_name:stream_disposition=attached_pic",
             "-of",
@@ -200,6 +225,8 @@ impl Probe {
             index,
             pid: c.live.as_ref().map(|l| l.pid),
             cancelled: false,
+            timeout: Duration::from_secs(c.reserve.policy.timeout),
+            timed_out: false,
         })
     }
     fn cancel(&mut self) {
@@ -211,7 +238,8 @@ impl Probe {
     // Never block the media loop waiting for a probe. Drain the socket even
     // after exit; Tokio may report readiness on the next tick.
     fn poll(&mut self) -> Option<Option<bool>> {
-        if self.started.elapsed() >= Duration::from_secs(30) {
+        if !self.cancelled && self.started.elapsed() >= self.timeout {
+            self.timed_out = true;
             self.cancel()
         }
         if !self.cancelled {
@@ -231,7 +259,9 @@ impl Probe {
             }
         }
         let exit = self.child.try_wait().ok()??;
-        Some(if self.cancelled || exit.code().is_none() {
+        Some(if self.timed_out {
+            Some(false)
+        } else if self.cancelled || exit.code().is_none() {
             None
         } else if exit.success() {
             media(&self.bytes)
@@ -292,19 +322,15 @@ pub fn tick(state: &Shared, lock: &Rc<Mutex<()>>, store: &Rc<recovery::Store>) {
     if online
         && scheduler.jobs.is_empty()
         && !streams.values().any(|c| {
-            c.reserve.confirmed
-                || !c.reserve.due.is_empty()
-                || c.reserve.quality_confirmed
-                || !c.reserve.quality_due.is_empty()
+            c.reserve.confirmed > 0 || !c.reserve.due.is_empty() || !c.reserve.streaks.is_empty()
         })
     {
         return;
     }
-    let mut switch = if online {
-        None
-    } else {
-        scheduler.quality.tick(streams, &scheduler.jobs, calendar)
-    };
+    if !online {
+        scheduler.quality.outputs(streams);
+    }
+    let mut switch = None;
     scheduler.jobs.retain_mut(|job| {
         if switch.is_some() {
             return true;
@@ -325,7 +351,7 @@ pub fn tick(state: &Shared, lock: &Rc<Mutex<()>>, store: &Rc<recovery::Store>) {
             && c.reserve.interval(&job.uri) > 0;
         if !valid {
             if c.reserve.preferred(&job.uri) {
-                c.reserve.confirmed = false;
+                c.reserve.confirmed = 0;
             }
             job.cancel()
         }
@@ -346,7 +372,16 @@ pub fn tick(state: &Shared, lock: &Rc<Mutex<()>>, store: &Rc<recovery::Store>) {
         );
         if let Some(ok) = result {
             let input = &mut c.plan.inputs[job.index];
-            if input.broken == ok {
+            let n = c.reserve.streaks.entry(job.index).or_default();
+            *n = if ok {
+                (*n).max(0).saturating_add(1)
+            } else {
+                (*n).min(0).saturating_sub(1)
+            };
+            if input.broken == ok
+                && (*n >= i16::from(c.reserve.policy.successes)
+                    || *n <= -i16::from(c.reserve.policy.failures))
+            {
                 input.broken = !ok;
                 store.dirty();
                 if ok && c.live.is_none() {
@@ -354,6 +389,9 @@ pub fn tick(state: &Shared, lock: &Rc<Mutex<()>>, store: &Rc<recovery::Store>) {
                     c.retry = Some(Instant::now())
                 }
             }
+        }
+        if result.is_none() {
+            c.reserve.streaks.remove(&job.index);
         }
         if c.reserve.preferred(&job.uri) {
             if let Some(l) = c.live.as_ref().filter(|l| l.terminating.is_none()) {
@@ -367,14 +405,31 @@ pub fn tick(state: &Shared, lock: &Rc<Mutex<()>>, store: &Rc<recovery::Store>) {
                     }
                 }
             }
+        } else if result == Some(true)
+            && !c.plan.inputs[job.index].broken
+            && c.reserve.policy.failover
+            && c.reserve.policy.target.as_ref() != Some(&job.uri)
+            && !calendar.paused(job.id)
+            && scheduler.quality.degraded(job.id)
+            && !c
+                .reserve
+                .policy
+                .scheduled
+                .iter()
+                .any(|at| at.abs_diff(now()) <= 120)
+        {
+            if let Some(l) = c.live.as_ref().filter(|l| {
+                l.terminating.is_none() && l.running.is_some_and(|t| t.elapsed() >= STABLE)
+            }) {
+                switch = Some((job.id, l.pid, job.uri.clone(), true));
+            }
         }
         false
     });
     if online {
         for c in streams.values_mut() {
-            c.reserve.confirmed = false;
-            c.reserve.quality_confirmed = false;
-            c.reserve.quality_due.clear();
+            c.reserve.confirmed = 0;
+            c.reserve.streaks.clear();
             c.reserve.due.clear()
         }
         return;
@@ -385,6 +440,7 @@ pub fn tick(state: &Shared, lock: &Rc<Mutex<()>>, store: &Rc<recovery::Store>) {
             let Ok(_guard) = lock.try_lock() else { return };
             if shared.borrow().scheduler.last.elapsed() < GRACE
                 || shared.borrow().calendar.paused(id)
+                || occupied(&shared.borrow().streams, &uri)
             {
                 return;
             }
@@ -412,12 +468,12 @@ pub fn tick(state: &Shared, lock: &Rc<Mutex<()>>, store: &Rc<recovery::Store>) {
                 && !due.is_some_and(|t| t > Instant::now())
                 && !occupied(streams, &input.uri)
             {
-                candidates.push((due, !c.reserve.preferred(&input.uri), id, index));
+                candidates.push((!c.reserve.preferred(&input.uri), id, index));
             }
         }
     }
     candidates.sort_unstable();
-    for (_, _, id, index) in candidates {
+    for (_, id, index) in candidates {
         if scheduler.jobs.len() >= 4 {
             break;
         }
@@ -425,8 +481,7 @@ pub fn tick(state: &Shared, lock: &Rc<Mutex<()>>, store: &Rc<recovery::Store>) {
             continue;
         };
         let uri = &c.plan.inputs[index].uri;
-        if scheduler.quality.busy(uri) || scheduler.jobs.iter().any(|j| j.id == id || j.uri == *uri)
-        {
+        if scheduler.jobs.iter().any(|j| j.id == id || j.uri == *uri) {
             continue;
         }
         match Probe::start(c, index) {
@@ -437,7 +492,7 @@ pub fn tick(state: &Shared, lock: &Rc<Mutex<()>>, store: &Rc<recovery::Store>) {
                     .due
                     .insert(index, Instant::now() + Duration::from_secs(60));
                 if c.reserve.preferred(uri) {
-                    c.reserve.confirmed = false
+                    c.reserve.confirmed = 0
                 }
                 eprintln!("lasso-core: cannot start ffprobe for channel {id}");
             }

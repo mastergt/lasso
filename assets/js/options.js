@@ -1,7 +1,7 @@
 $(document).ready(function () {
     const auto = $('#isAutostartStream');
     const reserve = $('#reserveForm');
-    const reserveFields = ['interval', 'seconds', 'minKbps', 'maxCc', 'maxPes'];
+    const reserveFields = ['interval', 'timeout','failures','successes'];
     const field = key => $('#reserve' + key[0].toUpperCase() + key.slice(1));
     const profiles = document.getElementById('reserveProfiles');
     const numbers = text => text.trim() ? text.split(',').map(Number) : [];
@@ -9,11 +9,11 @@ $(document).ready(function () {
         const row = document.getElementById('reserveTemplate').content.firstElementChild.cloneNode(true);
         for (const input of row.querySelectorAll('[name]')) {
             const key = input.name;
-            if (profile) input.value = key === 'channels' ? profile.channels.join(', ') : profile[key];
+            if (profile && profile[key] != null) input.value = key === 'channels' ? profile.channels.join(', ') : profile[key];
             else if (input.type === 'number') input.value = field(key).val();
         }
         row.querySelector('button').onclick = () => {
-            if (confirm('После сохранения каналы вернутся к общим порогам и флажкам автоматики. Удалить профиль?')) row.remove();
+            if (confirm('После сохранения каналы вернутся к общим параметрам и флажкам автоматики. Удалить профиль?')) row.remove();
         };
         profiles.append(row);
     }
@@ -67,7 +67,7 @@ $(document).ready(function () {
             if (plan) {
                 field('enabled').prop('checked', plan.enabled);
                 field('channels').val(plan.channels.join(', '));
-                for (const key of reserveFields) field(key).val(plan[key]);
+                for (const key of reserveFields) if (plan[key] != null) field(key).val(plan[key]);
                 (plan.profiles || []).forEach(addProfile);
             }
             reserve.find('fieldset').prop('disabled', false);
@@ -75,7 +75,7 @@ $(document).ready(function () {
             logs.prop('checked', config.isFfmpegLogParse === true);
             probes.prop('checked', config.refreshStreams?.enabled === true);
             logInterval.val(config.ffmpegLogParseInterval || 100);
-            probeInterval.val(config.refreshStreams?.interval || 1);
+            probeInterval.val(config.refreshStreams?.interval || 5);
             unlock();
         },
         error() {

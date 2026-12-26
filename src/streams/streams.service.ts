@@ -89,6 +89,7 @@ export class StreamsService {
         const input = stream.inputs.find((i) => i.uri === uri);
         if (input) {
           input.isBroken = true;
+          delete input.probeStreak;
           await this.saveStream(stream);
         }
       })
@@ -164,6 +165,12 @@ export class StreamsService {
   }
   get independentCore() {
     return !!this.core?.path;
+  }
+  inputOccupied(uri: string) {
+    return (
+      !!(this.core?.path && this.core.inputOccupied(uri)) ||
+      this.runningStreams.some((e) => e.stats.processAlive && e.uri === uri)
+    );
   }
   httpMetrics(number: number) {
     return this.http?.metrics(number);
@@ -402,6 +409,8 @@ export class StreamsService {
           isBroken: old?.isBroken ?? false,
           lastTimeCheck: old?.lastTimeCheck ?? 0,
           ...(old?.streams ? { streams: old.streams } : {}),
+          ...(old?.lastSuccess ? { lastSuccess: old.lastSuccess } : {}),
+          ...(old?.probeStreak ? { probeStreak: old.probeStreak } : {}),
         };
       });
       const automation = current.automation;
@@ -422,6 +431,8 @@ export class StreamsService {
     number: number,
     results: Map<string, FfprobeResult>,
     signal: AbortSignal,
+    failures = 2,
+    successes = 2,
   ) {
     await this.db.mutations.run(async () => {
       const current = await this.findStream(number);
@@ -432,14 +443,25 @@ export class StreamsService {
         if (
           !result ||
           !input.isActive ||
-          (engine?.stats.processAlive && engine.uri === input.uri)
+          this.inputOccupied(input.uri) ||
+          ['system', 'invalid', 'cancelled'].includes(result.reason)
         )
           return input;
+        const now = Math.floor(Date.now() / 1000);
+        const previous = input.probeStreak || 0;
+        const probeStreak = result.isSuccess
+          ? Math.min(10, Math.max(0, previous) + 1)
+          : Math.max(-10, Math.min(0, previous) - 1);
         return {
           ...input,
-          isBroken: !result.isSuccess,
-          streams: result.data,
-          lastTimeCheck: Math.floor(Date.now() / 1000),
+          probeStreak,
+          isBroken: input.isBroken
+            ? probeStreak < successes
+            : probeStreak <= -failures,
+          ...(result.isSuccess
+            ? { streams: result.data, lastSuccess: now }
+            : {}),
+          lastTimeCheck: now,
         };
       });
       await this.saveStream({ ...current, inputs });
@@ -566,6 +588,8 @@ export class StreamsService {
       for (const input of prepared.inputs) {
         delete input.scheduled;
         delete input.streams;
+        delete input.lastSuccess;
+        delete input.probeStreak;
         input.isBroken = false;
         input.lastTimeCheck = 0;
       }

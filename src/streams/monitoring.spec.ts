@@ -59,7 +59,7 @@ describe('media monitoring', () => {
         expect(args).toContain('json');
         expect(options).toMatchObject({
           shell: false,
-          timeout: 30000,
+          timeout: 5000,
           killSignal: 'SIGKILL',
         });
         done(error, stdout, 'Stream #0: Video');
@@ -172,12 +172,22 @@ describe('media monitoring', () => {
     );
     await analyser.checkStream(config);
     expect(exec.mock.calls.length - calls).toBe(1);
+    expect(memory.saved().streams[0].inputs[0].isBroken).toBe(true);
+    exec.mockImplementationOnce((_cmd, _args, _opts, done) =>
+      done(null, audio),
+    );
+    await analyser.checkStream(config);
     expect(memory.saved().streams[0].inputs[0]).toMatchObject({
       isActive: true,
       isBroken: false,
       streams: ok.data,
     });
     expect(memory.saved().streams[0].inputs[1].isActive).toBe(false);
+    exec.mockImplementationOnce((_cmd, _args, _opts, done) =>
+      done({ code: 1 }),
+    );
+    await analyser.checkStream(config);
+    expect(memory.saved().streams[0].inputs[0].isBroken).toBe(false);
     exec.mockImplementationOnce((_cmd, _args, _opts, done) =>
       done({ code: 1 }),
     );
@@ -190,6 +200,8 @@ describe('media monitoring', () => {
     expect(memory.saved().streams[0].inputs[0]).toMatchObject({
       isActive: true,
       isBroken: true,
+      streams: ok.data,
+      lastSuccess: expect.any(Number),
     });
     exec.mockImplementationOnce((_cmd, _args, _opts, done) =>
       done({ code: 'ENOENT' }),

@@ -30,66 +30,10 @@ mod tests {
         m.add(warning, now + Duration::from_secs(2));
         assert_eq!(m.bad, 0);
     }
-    #[test]
-    fn quality_gates_on_limits_and_complete_observations() {
-        let limits = Limits {
-            interval: 1,
-            seconds: 5,
-            min_kbps: 5000,
-            max_cc: 1,
-            max_pes: 0,
-            failover: true,
-            preferred: None,
-        };
-        for case in 0..6 {
-            let mut m = Measurements::default();
-            let now = Instant::now();
-            for i in (0..5).rev() {
-                let mut s = sample();
-                if i == 1 {
-                    match case {
-                        1 => s.tei = 1,
-                        2 => s.cc = 2,
-                        3 => s.pcr = false,
-                        4 => s.bps = 1,
-                        5 => s.limited = true,
-                        _ => s.cc = 1,
-                    }
-                }
-                m.add(s, now - Duration::from_secs(i));
-            }
-            assert_eq!(m.eligible(&limits), case == 0);
-        }
-    }
 }
 use socket2::{Domain, Socket, Type};
 use std::net::{Ipv4Addr, SocketAddrV4};
 use tokio::{net::UdpSocket, task::JoinHandle};
-
-#[derive(Clone, Deserialize, Serialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct Limits {
-    interval: u64,
-    seconds: u64,
-    min_kbps: u64,
-    max_cc: u64,
-    max_pes: u64,
-    failover: bool,
-    preferred: Option<String>,
-}
-impl Limits {
-    pub fn pause(&mut self) {
-        self.failover = false;
-        self.preferred = None;
-    }
-    pub fn valid(&self) -> bool {
-        (1..=1440).contains(&self.interval)
-            && (5..=30).contains(&self.seconds)
-            && self.min_kbps <= 1_000_000
-            && self.max_cc <= 1_000_000
-            && self.max_pes <= 1_000_000
-    }
-}
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -107,18 +51,11 @@ struct Sample {
     pmt: bool,
     pcr: bool,
     missing: Vec<u16>,
-    pids: Vec<Value>,
 }
 #[derive(Default)]
 struct Measurements {
     last: Option<Instant>,
     bad: u32,
-    stable: u32,
-    count: u64,
-    bits: u64,
-    cc: u64,
-    pes: u64,
-    invalid: bool,
 }
 impl Measurements {
     fn add(&mut self, s: Sample, at: Instant) {
@@ -127,32 +64,9 @@ impl Measurements {
             .is_some_and(|last| !(500..=1800).contains(&at.duration_since(last).as_millis()))
         {
             self.bad = 0;
-            self.stable = 0;
-            self.invalid = true;
         }
         self.last = Some(at);
-        self.count += 1;
-        self.bits = self.bits.saturating_add(s.bps);
-        self.cc = self.cc.saturating_add(s.cc);
-        self.pes = self.pes.saturating_add(s.pes);
         let transport = s.tei != 0 || s.psi != 0 || s.sync_bytes != 0;
-        self.invalid |= s.limited || transport || s.pcr_errors != 0;
-        let tracks = s
-            .pids
-            .iter()
-            .any(|p| matches!(p["type"].as_str(), Some("audio" | "video")));
-        let stable = s.bps > 0
-            && s.pat
-            && s.pmt
-            && s.pcr
-            && s.scrambled == 0
-            && s.missing.is_empty()
-            && tracks;
-        self.stable = if stable {
-            self.stable.saturating_add(1)
-        } else {
-            0
-        };
         // A silent analyser, PID overflow and isolated PCR interval warnings
         // do not constitute evidence of a degraded live output.
         let bad = s.scrambled > 0
@@ -169,15 +83,6 @@ impl Measurements {
     fn fresh(&self) -> bool {
         self.last
             .is_some_and(|t| t.elapsed() < Duration::from_millis(2500))
-    }
-    fn eligible(&self, limits: &Limits) -> bool {
-        self.fresh()
-            && !self.invalid
-            && self.stable >= 3
-            && self.count >= limits.seconds
-            && self.bits / self.count >= limits.min_kbps * 1000
-            && self.cc <= limits.max_cc
-            && self.pes <= limits.max_pes
     }
 }
 
@@ -203,7 +108,6 @@ impl Drop for Worker {
 enum Feed {
     Tap(broadcast::Receiver<Arc<[u8]>>),
     Udp(UdpSocket),
-    Http(UnixStream, Worker, usize),
 }
 impl Feed {
     fn source(uri: &str, multicast: bool) -> io::Result<Self> {
@@ -226,39 +130,7 @@ impl Feed {
             socket.set_nonblocking(true)?;
             return Ok(Self::Udp(UdpSocket::from_std(socket.into())?));
         }
-        let path = uri
-            .split(['?', '#'])
-            .next()
-            .unwrap_or("")
-            .to_ascii_lowercase();
-        if !(uri.starts_with("http://") || uri.starts_with("https://"))
-            || path.ends_with(".m3u8")
-            || path.ends_with(".m3u")
-        {
-            return Err(invalid());
-        }
-        let (reader, output) = pair()?;
-        let child = Worker::start(
-            Command::new("curl")
-                .args([
-                    "--disable",
-                    "--silent",
-                    "--fail",
-                    "--globoff",
-                    "--proto",
-                    "=http,https",
-                    "--connect-timeout",
-                    "8",
-                    "--max-time",
-                    "40",
-                    "--no-buffer",
-                    "--url",
-                    uri,
-                ])
-                .stdin(Stdio::null())
-                .stdout(output),
-        )?;
-        Ok(Self::Http(reader, child, 0))
+        Err(invalid())
     }
     async fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         match self {
@@ -268,14 +140,6 @@ impl Feed {
                 Ok(data.len())
             }
             Self::Udp(socket) => socket.recv(buf).await,
-            Self::Http(reader, _worker, total) => {
-                let n = reader.read(buf).await?;
-                *total += n;
-                if *total > 64 * 1024 * 1024 {
-                    return Err(invalid());
-                }
-                Ok(n)
-            }
         }
     }
 }
@@ -352,27 +216,18 @@ impl Drop for Watch {
         self.task.abort();
     }
 }
-struct Candidate {
-    id: u64,
-    index: usize,
-    uri: String,
-    started: Instant,
-    watch: Watch,
-}
 #[derive(Default)]
 pub struct Supervisor {
-    eligible: u64,
     outputs: BTreeMap<u64, Watch>,
     retry: BTreeMap<u64, Instant>,
-    candidate: Option<Candidate>,
-    checks: u64,
+
     errors: u64,
     pub switches: u64,
 }
 impl Supervisor {
     pub fn cancel(&mut self) {
         self.outputs.clear();
-        self.candidate = None;
+
         self.retry.clear();
     }
     pub fn status(&self) -> Value {
@@ -384,12 +239,15 @@ impl Supervisor {
                 v.fresh() && v.bad >= 10
             })
             .count();
-        json!({"outputs":self.outputs.len(),"degraded":degraded,"eligible":self.eligible,"checks":self.checks,"errors":self.errors,"switches":self.switches})
+        json!({"outputs":self.outputs.len(),"degraded":degraded,"errors":self.errors,"switches":self.switches})
     }
-    pub fn busy(&self, uri: &str) -> bool {
-        self.candidate.as_ref().is_some_and(|t| t.uri == uri)
+    pub fn degraded(&self, id: u64) -> bool {
+        self.outputs.get(&id).is_some_and(|w| {
+            let v = w.data.borrow();
+            v.fresh() && v.bad >= 10 && !w.task.is_finished()
+        })
     }
-    fn outputs(&mut self, streams: &BTreeMap<u64, Channel>) {
+    pub fn outputs(&mut self, streams: &BTreeMap<u64, Channel>) {
         self.retry
             .retain(|id, t| streams.contains_key(id) && *t > Instant::now());
         self.outputs.retain(|id, w| {
@@ -439,121 +297,5 @@ impl Supervisor {
                 break;
             }
         }
-    }
-    pub fn tick(
-        &mut self,
-        streams: &mut BTreeMap<u64, Channel>,
-        jobs: &[Probe],
-        calendar: &calendar::Calendar,
-    ) -> Option<(u64, u32, String, bool)> {
-        self.outputs(streams);
-        if let Some(t) = self.candidate.take() {
-            if occupied(streams, &t.uri) || calendar.paused(t.id) {
-                return None;
-            }
-            let c = streams.get_mut(&t.id)?;
-            let l = c.live.as_ref()?;
-            let limits = c.reserve.policy.limits.as_ref()?;
-            if l.pid != t.watch.pid || l.terminating.is_some() || c.stopping {
-                return None;
-            }
-            let m = t.watch.data.borrow();
-            let failed = t.watch.task.is_finished()
-                || t.started.elapsed() > Duration::from_secs(limits.seconds + 4);
-            if !failed && m.count < limits.seconds {
-                drop(m);
-                self.candidate = Some(t);
-                return None;
-            }
-            self.checks += 1;
-            if failed {
-                self.errors += 1
-            }
-            c.reserve.quality_due.insert(
-                t.index,
-                Instant::now() + Duration::from_secs(limits.interval * 60),
-            );
-            let ok = !failed && m.eligible(limits);
-            if ok {
-                self.eligible += 1;
-            }
-            let returning = limits.preferred.as_ref() == Some(&t.uri);
-            let ready = if returning {
-                std::mem::replace(&mut c.reserve.quality_confirmed, ok)
-            } else {
-                limits.failover
-                    && self.outputs.get(&t.id).is_some_and(|w| {
-                        let v = w.data.borrow();
-                        v.fresh() && v.bad >= 10 && !w.task.is_finished()
-                    })
-            };
-            if ok
-                && ready
-                && l.running.is_some_and(|start| start.elapsed() >= STABLE)
-                && !c
-                    .reserve
-                    .policy
-                    .scheduled
-                    .iter()
-                    .any(|at| at.abs_diff(now()) <= 120)
-            {
-                return Some((t.id, l.pid, t.uri.clone(), !returning));
-            }
-        }
-        let mut next = None;
-        for (&id, c) in streams.iter() {
-            let Some(limits) = &c.reserve.policy.limits else {
-                continue;
-            };
-            if calendar.paused(id)
-                || c.stopping
-                || !c
-                    .live
-                    .as_ref()
-                    .is_some_and(|l| l.running.is_some() && l.terminating.is_none())
-            {
-                continue;
-            }
-            for (index, i) in c.plan.inputs.iter().enumerate() {
-                let due = c.reserve.quality_due.get(&index).copied();
-                let preferred = limits.preferred.as_ref() == Some(&i.uri);
-                if due.is_some_and(|t| t > Instant::now())
-                    || !c.reserve.policy.inputs.contains(&i.uri)
-                    || c.reserve.preferred(&i.uri)
-                    || occupied(streams, &i.uri)
-                    || jobs.iter().any(|j| j.uri == i.uri)
-                {
-                    continue;
-                }
-                let key = (due, !preferred, id, index);
-                if next.is_none_or(|old| key < old) {
-                    next = Some(key)
-                }
-            }
-        }
-        let (_, _, id, index) = next?;
-        let c = streams.get_mut(&id)?;
-        let uri = c.plan.inputs[index].uri.clone();
-        let pid = c.live.as_ref()?.pid;
-        match Feed::source(&uri, c.reserve.policy.multicast) {
-            Ok(feed) => {
-                self.candidate = Some(Candidate {
-                    id,
-                    index,
-                    uri,
-                    started: Instant::now(),
-                    watch: Watch::new(pid, feed),
-                })
-            }
-            Err(_) => {
-                if c.reserve.policy.limits.as_ref()?.preferred.as_ref() == Some(&uri) {
-                    c.reserve.quality_confirmed = false;
-                }
-                c.reserve
-                    .quality_due
-                    .insert(index, Instant::now() + Duration::from_secs(60));
-            }
-        }
-        None
     }
 }

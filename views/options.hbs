@@ -52,7 +52,7 @@
     </div>
     <hr>
     <div class="row">
-        <p>Проверка включённых резервных источников FFprobe. Пауза между проходами в минутах (1–86400):</p>
+        <p>Общая проверка FFprobe (для каналов вне отдельного расписания ниже). Пауза между проходами в минутах (1–86400):</p>
         <div class="col-md-6">
             <div class="input-group">
                 <div class="input-group-text">
@@ -60,14 +60,14 @@
                         aria-label="Проверять резервные источники">
                 </div>
                 <input type="number" class="form-control" aria-label="Интервал в минутах"
-                    id="ffprobeCheckInterval" min="1" max="86400" step="1" value="1">
+                    id="ffprobeCheckInterval" min="1" max="86400" step="1" value="5">
                 <button class="btn btn-primary" type="button" id="ffprobeCheckButton" hidden="hidden">Сохранить</button>
             </div>
         </div>
     </div>
     </div></section>
     <section class="card mt-4">
-        <div class="card-header">Качество резервных входов</div>
+        <div class="card-header">Проверка резервов</div>
         <form class="card-body" id="reserveForm">
             <fieldset disabled>
                 <div class="form-check form-switch">
@@ -79,19 +79,15 @@
                     <div class="col-md-6"><label for="reserveChannels">Номера каналов через запятую</label>
                         <input class="form-control" id="reserveChannels" placeholder="1, 5, 12" pattern="[0-9 ,]+"></div>
                     <div class="col-md-3"><label for="reserveInterval">Пауза между проходами, мин</label>
-                        <input type="number" class="form-control" id="reserveInterval" min="1" max="1440" required value="15"></div>
-                    <div class="col-md-3"><label for="reserveSeconds">Проверка входа, с</label>
-                        <input type="number" class="form-control" id="reserveSeconds" min="5" max="30" required value="10"></div>
-                    <div class="col-md-4"><label for="reserveMinKbps">Мин. средний битрейт, Кбит/с</label>
-                        <input type="number" class="form-control" id="reserveMinKbps" min="0" max="1000000" required value="0"></div>
-                    <div class="col-md-4"><label for="reserveMaxCc">Максимум CC за проверку</label>
-                        <input type="number" class="form-control" id="reserveMaxCc" min="0" max="1000000" required value="0"></div>
-                    <div class="col-md-4"><label for="reserveMaxPes">Максимум PES за проверку</label>
-                        <input type="number" class="form-control" id="reserveMaxPes" min="0" max="1000000" required value="0"></div>
+                        <input type="number" class="form-control" id="reserveInterval" min="1" max="1440" required value="5"></div>
+                    <div class="col-md-3"><label for="reserveTimeout">Тайм-аут, с</label>
+                        <input type="number" class="form-control" id="reserveTimeout" min="2" max="15" required value="5"></div>
+                    <label class="col-md-6">Ошибок до отказа<input type="number" class="form-control" id="reserveFailures" min="1" max="10" required value="2"></label>
+                    <label class="col-md-6">Успехов до восстановления<input type="number" class="form-control" id="reserveSuccesses" min="1" max="10" required value="2"></label>
                 </div>
-                <p class="form-text my-3">Пороги применяются к MPEG-TS. Для HLS проверяется наличие дорожек через FFprobe. Результаты — в разделе «Инфо» → «Диагностика входов».</p>
+                <p class="form-text my-3">FFprobe завершает проверку сразу после определения дорожек. Текущий вход пропускается.</p>
                 <h3 class="h5">Профили резервирования</h3>
-                <p class="form-text">Выберите каналы из списка выше. Без профиля действуют общие пороги и флажки канала. Профиль может ограничить автоматику, аварийное восстановление FFmpeg продолжает работать.</p>
+                <p class="form-text">Выберите каналы из списка выше. Без профиля действуют общие параметры и флажки канала. Профиль может ограничить автоматику, аварийное восстановление FFmpeg продолжает работать.</p>
                 <div id="reserveProfiles"></div>
                 <template id="reserveTemplate">
                     <div class="card p-3 mb-3">
@@ -103,10 +99,9 @@
                                 <option value="return">Только возврат на целевой вход</option>
                                 <option value="channel">По флажкам канала</option>
                             </select></label>
-                            <label class="col-md-3">Проверка, с<input class="form-control" name="seconds" type="number" min="5" max="30" required></label>
-                            <label class="col-md-3">Мин. Кбит/с<input class="form-control" name="minKbps" type="number" min="0" max="1000000" required></label>
-                            <label class="col-md-3">Макс. CC<input class="form-control" name="maxCc" type="number" min="0" max="1000000" required></label>
-                            <label class="col-md-3">Макс. PES<input class="form-control" name="maxPes" type="number" min="0" max="1000000" required></label>
+                            <label class="col-md-4">Тайм-аут, с<input class="form-control" name="timeout" type="number" min="2" max="15" required></label>
+                            <label class="col-md-4">Ошибок до отказа<input class="form-control" name="failures" type="number" min="1" max="10" required></label>
+                            <label class="col-md-4">Успехов до восстановления<input class="form-control" name="successes" type="number" min="1" max="10" required></label>
                         </div>
                         <div class="mt-2"><button type="button" class="btn btn-outline-danger">Удалить профиль</button></div>
                     </div>

@@ -74,7 +74,7 @@
       const { checks, returns, errors, quality } = data.reserve;
       el('summary').textContent += ` · Без NestJS с запуска ядра: FFprobe ${checks}, запросов возврата ${returns}, ошибок FFprobe ${errors}`;
       if (quality) {
-        el('summary').textContent += ` · Проверок MPEG-TS ${quality.checks}, прошли пороги ${quality.eligible}, переходов по качеству ${quality.switches}, ошибок диагностики ${quality.errors}`;
+        el('summary').textContent += ` · Выходов под контролем ${quality.outputs}, с ухудшением ${quality.degraded}, переходов по качеству ${quality.switches}, ошибок диагностики ${quality.errors}`;
       } else warnings.push('Обновите lasso-core для автономного расписания и контроля MPEG-TS.');
     } else if (recovery) {
       warnings.push('Для автономной проверки резервов обновите lasso-core.');

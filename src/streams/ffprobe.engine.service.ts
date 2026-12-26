@@ -41,6 +41,7 @@ export class FfprobeEngineService {
     public readonly uri: string,
     private readonly mediaPolicy: MediaPolicy = new MediaPolicy(),
     private readonly signal?: AbortSignal,
+    private readonly timeout = 5,
   ) {
     // Дать вызывающему коду установить finish-listener до синхронной ошибки.
     queueMicrotask(() => this.start());
@@ -62,7 +63,7 @@ export class FfprobeEngineService {
         {
           signal: this.signal,
           shell: false,
-          timeout: 30000,
+          timeout: this.timeout * 1000,
           killSignal: 'SIGKILL',
           maxBuffer: 1024 * 1024,
         },

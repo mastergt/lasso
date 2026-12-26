@@ -90,7 +90,7 @@ describe('reserve quality schedule', () => {
     name: 'Регион',
     channels: [1],
     mode: 'return',
-    seconds: 7,
+    timeout: 7,
     minKbps: 4200,
     maxCc: 2,
     maxPes: 1,
@@ -118,21 +118,19 @@ describe('reserve quality schedule', () => {
       { reserveQuality: config },
       true,
     );
-    expect(policy.limits).toMatchObject({
-      seconds: 7,
-      minKbps: 4200,
-      maxCc: 2,
-      maxPes: 1,
+    expect(policy).toMatchObject({
+      timeout: 7,
+      failures: 2,
+      successes: 2,
       failover: false,
-      preferred: target,
+      target,
     });
     events.eventPipe.emit('reserveQuality', config);
     await jest.advanceTimersByTimeAsync(70000);
     expect(start.mock.calls[0][2]).toMatchObject({
-      seconds: 7,
-      minKbps: 4200,
-      maxCc: 2,
-      maxPes: 1,
+      timeout: 7,
+      failures: 2,
+      successes: 2,
     });
     expect(automaticSwitch).toHaveBeenCalledTimes(1);
     expect(automaticSwitch.mock.calls[0][3]).toBe('return');
@@ -154,8 +152,8 @@ describe('reserve quality schedule', () => {
       true,
     );
     expect(policy.preferred).toBeUndefined();
-    expect(policy.limits.preferred).toBeUndefined();
-    expect(policy.limits.failover).toBe(false);
+
+    expect(policy.failover).toBe(false);
     events.eventPipe.emit('reserveQuality', config);
     await jest.advanceTimersByTimeAsync(70000);
     expect(start).toHaveBeenCalledTimes(2);
@@ -240,7 +238,7 @@ describe('reserve quality schedule', () => {
     expect(start).toHaveBeenCalledWith(
       channel,
       diagnosticId(1, channel.inputs[1]),
-      plan,
+      { ...plan, timeout: 5, failures: 2, successes: 2 },
     );
     resolve();
     await jest.advanceTimersByTimeAsync(60001);
@@ -264,6 +262,9 @@ describe('reserve quality schedule', () => {
       { channels: [1, 1] },
       { interval: 0 },
       { seconds: 31 },
+      { timeout: 16 },
+      { successes: 0 },
+      { failures: 11 },
       { maxCc: -1 },
       { maxPes: 0.2 },
       { minKbps: '0' },

@@ -82,7 +82,7 @@ export function readConfiguration(
   if (settings.reserveQuality !== undefined)
     requireValid(
       validReserveQuality(settings.reserveQuality),
-      'контроль качества резервов',
+      'проверка резервов',
     );
   if (settings.httpServer !== undefined) validateHttp(settings.httpServer);
   for (const flag of [settings.isAutostartStream, settings.isFfmpegLogParse]) {
@@ -181,6 +181,12 @@ export function readConfiguration(
           (input.lastTimeCheck === undefined ||
             (Number.isSafeInteger(input.lastTimeCheck) &&
               input.lastTimeCheck >= 0)) &&
+          (input.lastSuccess === undefined ||
+            (Number.isSafeInteger(input.lastSuccess) &&
+              input.lastSuccess >= 0)) &&
+          (input.probeStreak === undefined ||
+            (Number.isInteger(input.probeStreak) &&
+              Math.abs(input.probeStreak) <= 10)) &&
           (input.streams === undefined ||
             (Array.isArray(input.streams) &&
               input.streams.every((s) => typeof s === 'string'))),

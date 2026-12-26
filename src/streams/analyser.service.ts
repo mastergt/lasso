@@ -22,19 +22,11 @@ export class AnalyserService {
   private readonly prefix = '[AnalyserService]';
   private readonly streamStats: StreamStat[] = [];
   private readonly checks = new Map<AbortController, number>();
-  private readonly probes = new ProbeQueue((uri, signal) =>
-    this.checkUri(uri, signal),
+  private readonly probes = new ProbeQueue((uri, signal, timeout) =>
+    this.checkUri(uri, signal, timeout),
   );
   private closing = false;
-  private readonly diagnosticUris = new Map<string, () => void>();
-  reserveDiagnostic(uri: string, cancel: () => void) {
-    if (this.probes.has(uri) || this.diagnosticUris.has(uri)) return false;
-    this.diagnosticUris.set(uri, cancel);
-    return true;
-  }
-  releaseDiagnostic(uri: string) {
-    this.diagnosticUris.delete(uri);
-  }
+  private readonly preempt = (uri: string) => this.probes.cancel(uri);
   get metrics() {
     const since = Math.floor(Date.now() / 1000) - 60;
     const restartsLastMinute = this.streamStats.reduce(
@@ -52,6 +44,7 @@ export class AnalyserService {
     @Optional() private readonly mediaPolicy: MediaPolicy = new MediaPolicy(),
   ) {
     this.eventService.eventPipe.on('restart', this.onRestart);
+    this.eventService.eventPipe.on('beforeInputLaunch', this.preempt);
     this.eventService.eventPipe.on('streamDeleted', this.deleted);
     this.eventService.eventPipe.on('configurationReplaced', this.reset);
   }
@@ -67,6 +60,7 @@ export class AnalyserService {
   onModuleDestroy() {
     this.closing = true;
     this.eventService.eventPipe.off('restart', this.onRestart);
+    this.eventService.eventPipe.off('beforeInputLaunch', this.preempt);
     this.eventService.eventPipe.off('streamDeleted', this.deleted);
     this.eventService.eventPipe.off('configurationReplaced', this.reset);
     for (const check of this.checks.keys()) check.abort();
@@ -152,19 +146,23 @@ export class AnalyserService {
   private async checkUri(
     uri: string,
     signal: AbortSignal,
+    timeout: number,
   ): Promise<FfprobeResult> {
+    if (this.closing || this.service.inputOccupied(uri))
+      return { isSuccess: false, data: [], reason: 'cancelled' };
     return new Promise((resolve) => {
       const obj = new FfprobeEngineService(
         this.logger,
         uri,
         this.mediaPolicy,
         signal,
+        timeout,
       );
       obj.events.once('finish', resolve);
     });
   }
-  inspectUri(uri: string, signal: AbortSignal) {
-    return this.probes.check(uri, signal);
+  inspectUri(uri: string, signal: AbortSignal, timeout = 5) {
+    return this.probes.check(uri, signal, timeout);
   }
   public async checkStream(stream: Stream) {
     if (this.closing) return;
@@ -174,9 +172,7 @@ export class AnalyserService {
       const results = new Map<string, FfprobeResult>();
       for (const input of stream.inputs) {
         if (!input.isActive || results.has(input.uri)) continue;
-        const online = this.service.findRunningStream(stream.number);
-        if (online?.stats.processAlive && input.uri === online.uri) continue;
-        this.diagnosticUris.get(input.uri)?.();
+        if (this.service.inputOccupied(input.uri)) continue;
         const result = await this.probes.check(input.uri, check.signal);
         if (check.signal.aborted) return;
         if (['system', 'cancelled', 'invalid'].includes(result.reason))

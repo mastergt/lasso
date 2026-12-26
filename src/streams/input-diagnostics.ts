@@ -8,20 +8,19 @@ import {
   NotFoundException,
   Param,
   Post,
+  Query,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { createHmac, randomBytes } from 'node:crypto';
-import { get as httpGet } from 'node:http';
-import { get as httpsGet } from 'node:https';
-import { isIPv4 } from 'node:net';
 import { View } from '../auth/access';
 import { EventsService } from '../events/events.service';
 import { AnalyserService } from './analyser.service';
-import { ChannelQuality, MediaMonitor } from './media-monitor';
-import { Stream, StreamInput } from './stream.interface';
+import { OptionsService } from '../options/options.service';
+import { outcomes, utcTime } from './switch-time';
+import { Stream, StreamInput, LogStreamInput } from './stream.interface';
 import { normalizeStreamNumber } from './stream-number';
 import { StreamsService } from './streams.service';
-import { ReserveQuality } from '../options/options.interface';
+import { ReserveQuality, reserveFor } from '../options/options.interface';
 
 // A stale browser tab must never start a connection to a replacement source.
 const key = randomBytes(32);
@@ -31,89 +30,97 @@ export function diagnosticId(number: number, input: StreamInput) {
     .digest('hex');
 }
 
-const duration = 30000;
-const retention = 300000;
+export function inputRows(stream: Stream, service: StreamsService) {
+  const onlineStream = service.findRunningStream(stream.number);
+  const logStreamInputs: LogStreamInput[] = stream.inputs.map((input) => ({
+    ...input,
+    trclass: 'secondary',
+    status: 'Выключен',
+    buttonDisabled: true,
+  }));
+  for (const el of logStreamInputs) {
+    el.canCheck = el.isActive && !service.inputOccupied(el.uri);
+    const checked = (n: number) =>
+      new Date(n * 1000).toLocaleString('ru-RU', { timeZone: 'UTC' }) + ' UTC';
+    const codecs = el.streams
+      ?.filter((t) => /^(audio|video): [a-z0-9_]+$/i.test(t))
+      .join(' · ');
+    el.probeLabel = [
+      codecs,
+      el.lastTimeCheck && 'Проверка: ' + checked(el.lastTimeCheck),
+      el.lastSuccess && 'Успех: ' + checked(el.lastSuccess),
+    ]
+      .filter(Boolean)
+      .join(' · ');
+    el.diagnosticId = diagnosticId(stream.number, el);
+    el.preferred = el.uri === stream.automation?.preferredUri;
+    if (el.scheduled) {
+      const { at, status, finishedAt } = el.scheduled;
+      el.canCancel = !status;
+      el.taskLabel = !Number.isFinite(utcTime(at))
+        ? `Старое задание (${at}) без даты. Назначьте заново.`
+        : `${at} — ${status ? outcomes[status] : 'Запланировано'}${finishedAt ? ` (${finishedAt})` : ''}`;
+    }
+    if (!el.isActive) continue;
+    if (
+      el.isBroken &&
+      !(onlineStream?.stats.processAlive && el.uri === onlineStream.uri)
+    ) {
+      el.trclass = 'danger';
+      el.status =
+        el.probeStreak > 0 ? 'Подтверждаем восстановление' : 'Недоступен';
+      el.buttonDisabled = true;
+    } else {
+      el.trclass =
+        el.probeStreak < 0
+          ? 'warning'
+          : el.lastTimeCheck
+            ? 'success'
+            : 'secondary';
+      el.status =
+        el.probeStreak < 0
+          ? 'Нет ответа, ожидается подтверждение'
+          : el.lastTimeCheck
+            ? 'Доступен, в резерве'
+            : 'Не проверен';
+      el.buttonDisabled = false;
+    }
+    if (onlineStream?.stats.processAlive && el.uri === onlineStream.uri) {
+      el.live = true;
+      el.probeLabel = undefined;
+      el.canCheck = false;
+      el.status = onlineStream.stats.isRunning
+        ? 'Рабочий, онлайн'
+        : onlineStream.stats.status;
+      el.trclass = onlineStream.stats.isRunning ? 'success' : 'warning';
+      el.buttonDisabled = true;
+    }
+  }
+  return logStreamInputs;
+}
 type Result = {
-  eligible?: boolean;
-  stableSamples?: number;
-  decision?: string;
-  automatic?: boolean;
-  verdict?: string;
-  meanKbps?: number;
   id: string;
+  automatic: boolean;
   started: number;
   finished?: number;
   message: string;
-  mode: string;
-  measuredAt?: number;
-  bps?: number;
-  state?: string;
+  eligible?: boolean;
+  decision?: string;
   tracks: string[];
-  errors: {
-    cc: number;
-    tei: number;
-    pes: number;
-    psi: number;
-    pcr: number;
-    syncBytes: number;
-  };
-  samples: number;
-  incomplete: boolean;
 };
 type Job = {
-  expiry?: NodeJS.Timeout;
   number: number;
   uri: string;
   result: Result;
   finish: (message: string) => void;
+  expiry?: NodeJS.Timeout;
 };
-
-export function evaluateReserve(r: Result, limits: ReserveQuality) {
-  if (r.incomplete || !r.samples || r.meanKbps === undefined)
-    return 'Недостаточно данных';
-  const issues: string[] = [];
-  if (!r.bps) issues.push('нет сигнала');
-  else if (r.meanKbps < limits.minKbps) issues.push('низкий битрейт');
-  if (r.errors.cc > limits.maxCc) issues.push('CC');
-  if (r.errors.pes > limits.maxPes) issues.push('PES');
-  if (r.errors.tei || r.errors.psi || r.errors.pcr || r.errors.syncBytes)
-    issues.push('ошибки транспорта');
-  if (
-    r.bps &&
-    r.state !== 'Норма' &&
-    r.state !== 'Ошибки MPEG-TS' &&
-    !issues.length
-  )
-    issues.push(r.state);
-  return issues.length
-    ? `Отклонения: ${issues.join(', ')}`
-    : 'В пределах порогов';
-}
-
-function mode(url: URL) {
-  if (url.protocol === 'udp:') {
-    const first = Number(url.hostname.split('.')[0]);
-    if (
-      isIPv4(url.hostname) &&
-      first >= 224 &&
-      first <= 239 &&
-      Number(url.port)
-    )
-      return 'UDP multicast';
-  } else if (['http:', 'https:'].includes(url.protocol)) {
-    return /\.m3u8?$/i.test(url.pathname) ? 'HLS · FFprobe' : 'HTTP MPEG-TS';
-  }
-  throw new BadRequestException(
-    'Поддерживаются HTTP(S) MPEG-TS, HLS и UDP multicast',
-  );
-}
-
 @Injectable()
 export class InputDiagnostics {
   private jobs = new Map<string, Job>();
   private closing = false;
   constructor(
-    private media: MediaMonitor,
+    private streams: StreamsService,
     private analyser: AnalyserService,
     private events: EventsService,
   ) {
@@ -124,8 +131,7 @@ export class InputDiagnostics {
   }
   private preempt = (uri: string) => {
     for (const job of this.jobs.values())
-      if (job.result.automatic && job.uri === uri)
-        job.finish('Вход выбран для вещания');
+      if (job.uri === uri) job.finish('Вход выбран для вещания');
   };
   cancelAutomatic() {
     for (const job of this.jobs.values())
@@ -173,7 +179,12 @@ export class InputDiagnostics {
       throw new NotFoundException('Проверка не найдена');
     job.finish('Остановлено вручную');
   }
-  start(stream: Stream, id: string, limits?: ReserveQuality) {
+  start(
+    stream: Stream,
+    id: string,
+    limits?: ReserveQuality,
+    manual?: ReserveQuality,
+  ) {
     if (this.closing) throw new ServiceUnavailableException();
     const number = stream.number;
     const input = stream.inputs?.find(
@@ -188,175 +199,61 @@ export class InputDiagnostics {
     );
     if (active.some((job) => job.uri === input.uri))
       throw new ConflictException('Этот адрес уже проверяется');
-    if (active.length >= 2)
-      throw new ConflictException('Уже выполняются две проверки');
-    const url = new URL(input.uri);
+    if (active.length >= 4 || this.streams.inputOccupied(input.uri))
+      throw new ConflictException(
+        'Вход занят вещанием или проверкой либо связь с ядром недоступна',
+      );
+    this.discard(id);
     const result: Result = {
-      automatic: !!limits,
       id,
-      mode: mode(url),
+      automatic: !!limits,
       started: Date.now(),
-      message: 'Подключение…',
-      samples: 0,
+      message: 'Проверка FFprobe…',
       tracks: [],
-      incomplete: false,
-      errors: { cc: 0, tei: 0, pes: 0, psi: 0, pcr: 0, syncBytes: 0 },
     };
     const controller = new AbortController();
-    const seconds = limits?.seconds ?? duration / 1000;
-    let done: () => void;
-    const completed = new Promise<void>((resolve) => {
-      done = resolve;
-    });
-    let reserved = false;
-    let tap: ReturnType<MediaMonitor['open']>;
     const finish = (message: string) => {
       if (result.finished) return;
+      controller.abort();
       result.finished = Date.now();
       result.message = message;
-      if (limits && message === 'Проверка завершена') {
-        result.verdict = evaluateReserve(result, limits);
-        result.eligible =
-          result.verdict === 'В пределах порогов' &&
-          (result.stableSamples ?? 0) >= 3 &&
-          Date.now() - result.measuredAt < 2500;
-      }
-      clearInterval(timer);
-      if (reserved) this.analyser.releaseDiagnostic(input.uri);
-      done();
-      controller.abort();
-      tap?.close();
-      const ttl = limits ? 86400000 : retention;
-      job.expiry = setTimeout(() => this.jobs.delete(id), ttl).unref();
+      job.expiry = setTimeout(() => this.jobs.delete(id), 300000).unref();
     };
-    if (result.mode !== 'HLS · FFprobe') {
-      if (!this.media.overview().online)
-        throw new ServiceUnavailableException('Анализатор MPEG-TS недоступен');
-      tap = this.media.open(
-        number,
-        url.protocol === 'udp:' ? input.uri : undefined,
-        (q) => this.measure(result, q),
-      );
-      if (!tap)
-        throw new ServiceUnavailableException(
-          'Проверка недоступна. Для multicast требуется mediaMulticast=true.',
-        );
-      if (limits) {
-        reserved = this.analyser.reserveDiagnostic(input.uri, () =>
-          finish('Прервано для плановой проверки FFprobe'),
-        );
-        if (!reserved) {
-          tap.close();
-          throw new ConflictException('Адрес проверяется FFprobe');
-        }
-      }
-    }
-    this.discard(id);
     const job: Job = { number, uri: input.uri, result, finish };
     this.jobs.set(id, job);
-    const timer = setInterval(() => {
-      if (tap && !tap.connected())
-        return finish('Не удалось подключиться к группе');
-      if (tap && !this.media.overview().online)
-        return finish('Анализатор недоступен');
-      if (Date.now() - result.started >= seconds * 1000)
-        finish(
-          result.samples ? 'Проверка завершена' : `Нет замеров за ${seconds} с`,
-        );
-    }, 500);
-    timer.unref();
-    if (!tap) {
-      void this.analyser
-        .inspectUri(input.uri, controller.signal)
-        .then((probe) => {
-          if (result.finished) return;
-          result.tracks = probe.data;
-          if (limits)
-            result.eligible = probe.isSuccess && probe.data.length > 0;
-          finish(
-            probe.isSuccess
-              ? 'Дорожки обнаружены'
-              : 'FFprobe не подтвердил доступность',
-          );
-        })
-        .catch(() => finish('Ошибка FFprobe'));
-    } else if (url.protocol !== 'udp:') {
-      this.receive(url, tap, controller.signal, finish);
-    }
-    return completed;
-  }
-  private receive(
-    url: URL,
-    tap: ReturnType<MediaMonitor['open']>,
-    signal: AbortSignal,
-    finish: (message: string) => void,
-  ) {
-    const failed = () => finish('Ошибка HTTP-подключения');
-    try {
-      const get = url.protocol === 'https:' ? httpsGet : httpGet;
-      const request = get(url, { signal, agent: false }, (response) => {
-        response.on('error', failed);
-        if (response.statusCode !== 200)
-          return finish(`Ответ HTTP ${response.statusCode}`);
-        if (/mpegurl/i.test(response.headers['content-type'] || ''))
-          return finish('Получен плейлист. Для HLS используйте адрес .m3u8');
-        let bytes = 0;
-        response.on('data', (data: Buffer) => {
-          bytes += data.length;
-          if (bytes > 64 * 1024 * 1024) return finish('Достигнут лимит 64 МиБ');
-          tap.write(data);
-        });
-        response.on('end', () => finish('Источник закрыл соединение'));
-      });
-      request.on('error', failed);
-      request.setTimeout(8000, () => finish('Нет ответа HTTP за 8 с'));
-    } catch {
-      failed();
-    }
-  }
-  private measure(result: Result, q: ChannelQuality) {
-    const r = q.current;
-    if (result.finished) return;
-    if (!r) {
-      result.incomplete = true;
-      result.message = 'Анализатор недоступен';
-      return;
-    }
-    result.meanKbps =
-      ((result.meanKbps ?? 0) * result.samples + r.bps / 1000) /
-      (result.samples + 1);
-    result.samples++;
-    result.measuredAt = q.measuredAt;
-    result.message = 'Проверка…';
-    result.bps = r.bps;
-    result.state = q.state;
-    result.stableSamples =
-      r.bps > 0 &&
-      r.pat &&
-      r.pmt &&
-      r.pcr &&
-      !r.scrambled &&
-      !r.missing?.length &&
-      r.pids.some((p) =>
-        ['audio', 'video'].includes((p as { type: string })?.type),
+    return this.analyser
+      .inspectUri(
+        input.uri,
+        controller.signal,
+        limits?.timeout ?? manual?.timeout ?? 5,
       )
-        ? (result.stableSamples ?? 0) + 1
-        : 0;
-    if (q.state === 'Пропуск диагностики' || r.limited)
-      result.incomplete = true;
-    const e = result.errors;
-    e.cc += r.cc;
-    e.pes += r.pes;
-    e.tei += r.tei;
-    e.psi += r.psi;
-    e.pcr += r.pcrErrors;
-    e.syncBytes += r.syncBytes;
-    result.tracks = r.pids.flatMap((p) => {
-      const track = p as { type: string; pid: number; codec: string };
-      return ['video', 'audio'].includes(track?.type)
-        ? [`${track.pid}: ${track.codec}`]
-        : [];
-    });
+      .then(async (probe) => {
+        if (result.finished) return;
+        if (
+          ['invalid', 'system', 'cancelled'].includes(probe.reason) ||
+          this.streams.inputOccupied(input.uri)
+        )
+          return finish('Проверка недоступна или прервана');
+        const rules = limits ?? manual;
+        await this.streams.recordProbes(
+          number,
+          new Map([[input.uri, probe]]),
+          controller.signal,
+          rules?.failures,
+          rules?.successes,
+        );
+        if (result.finished) return;
+        result.eligible = probe.isSuccess;
+        result.tracks = probe.data;
+        finish(
+          probe.isSuccess
+            ? 'Есть медиадорожки'
+            : probe.reason === 'timeout'
+              ? 'Тайм-аут'
+              : 'Нет медиаданных',
+        );
+      })
+      .catch(() => finish('Не удалось сохранить результат'));
   }
 }
 
@@ -365,11 +262,37 @@ export class InputDiagnosticsController {
   constructor(
     private streams: StreamsService,
     private checks: InputDiagnostics,
+    private options: OptionsService,
   ) {}
   @View()
   @Get()
-  list(@Param('number') value: string) {
-    return this.checks.list(normalizeStreamNumber(value));
+  async list(@Param('number') value: string, @Query('state') state: string) {
+    const number = normalizeStreamNumber(value);
+    if (state !== '1') return this.checks.list(number);
+    const stream = await this.streams.findStream(number);
+    if (!stream) throw new NotFoundException();
+    return {
+      results: this.checks.list(number),
+      inputs: inputRows(stream, this.streams).map(
+        ({
+          diagnosticId,
+          status,
+          trclass,
+          canCheck,
+          probeLabel,
+          live,
+          buttonDisabled,
+        }) => ({
+          id: diagnosticId,
+          status,
+          trclass,
+          canCheck,
+          probeLabel,
+          live,
+          buttonDisabled,
+        }),
+      ),
+    };
   }
   // Global guard restricts commands to administrators and validates CSRF.
   @Post()
@@ -385,7 +308,11 @@ export class InputDiagnosticsController {
     else {
       const stream = await this.streams.findStream(number);
       if (!stream) throw new NotFoundException('Канал не найден');
-      this.checks.start(stream, id);
+      const settings = reserveFor(
+        (await this.options.getOptions())?.reserveQuality,
+        number,
+      )?.settings;
+      void this.checks.start(stream, id, undefined, settings);
     }
     return this.checks.list(number);
   }

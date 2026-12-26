@@ -201,7 +201,7 @@ async function run() {
     );
     await call({ op: 'status', controller: true, policies: { 1: policy } });
     const pid = initial.streams[0].pid;
-    await until((s) => s.reserve.quality.eligible >= 1, 48000);
+    await until((s) => s.reserve.checks >= 1 && s.reserve.quality.outputs === 1, 48000);
     const children = await readFile(
       `/proc/${daemon.pid}/task/${daemon.pid}/children`,
       'utf8',

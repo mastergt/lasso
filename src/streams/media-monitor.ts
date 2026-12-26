@@ -49,7 +49,6 @@ type Session = {
   timeline: Point[];
   formats?: Map<number, string>;
   switched?: boolean;
-  input?: (quality: ChannelQuality) => void;
   number: number;
   source: string;
   socket?: Socket;
@@ -243,52 +242,44 @@ export class MediaMonitor {
     s.points.push(point);
     while (s.points.length > 300 || s.points[0].at < point.at - 300000)
       s.points.shift();
-    if (!s.input) {
-      const r = s.latest;
-      const last = s.timeline.at(-1);
-      const display = { ...point };
-      if (r && !point.dropped && !r.limited) {
-        if (point.state === 'Норма') s.until = 0;
-        else if (point.at < s.until) display.state = 'Инициализация';
-        display.counts = [
-          r.cc,
-          r.tei,
-          r.pes,
-          r.pcrErrors,
-          r.psi,
-          Number(r.syncBytes > 0),
-        ];
-        display.counts.forEach((v, i) => (s.totals[i] += v));
-        const info = trackInfo(r, s.formats);
-        if (r.pmt) {
-          display.video = info.video;
-          display.audio = info.audio;
-          if (info.note && point.at >= s.until) display.note = info.note;
-          s.formats = info.formats;
-        }
-      } else s.formats = undefined;
-      if (s.switched) {
-        display.note = 'Смена входа';
-        s.switched = false;
+    const r = s.latest;
+    const last = s.timeline.at(-1);
+    const display = { ...point };
+    if (r && !point.dropped && !r.limited) {
+      if (point.state === 'Норма') s.until = 0;
+      else if (point.at < s.until) display.state = 'Инициализация';
+      display.counts = [
+        r.cc,
+        r.tei,
+        r.pes,
+        r.pcrErrors,
+        r.psi,
+        Number(r.syncBytes > 0),
+      ];
+      display.counts.forEach((v, i) => (s.totals[i] += v));
+      const info = trackInfo(r, s.formats);
+      if (r.pmt) {
+        display.video = info.video;
+        display.audio = info.audio;
+        if (info.note && point.at >= s.until) display.note = info.note;
+        s.formats = info.formats;
       }
-      if (point.errors) s.lastError = point.at;
-      if (display.state !== 'Норма') s.clean = undefined;
-      else if (!s.clean || !last || point.at - last.at > 2500)
-        s.clean = point.at;
-      const event = last?.state !== display.state;
-      if (event) s.events.unshift({ at: point.at, state: display.state });
-      if (display.note) s.events.unshift({ at: point.at, state: display.note });
-      s.events.length = Math.min(50, s.events.length);
-      s.timeline.push(display);
-      while (s.timeline.length > 310 || s.timeline[0].at <= point.at - 300000)
-        s.timeline.shift();
-      return this.history.record(s.number, display, event);
+    } else s.formats = undefined;
+    if (s.switched) {
+      display.note = 'Смена входа';
+      s.switched = false;
     }
-    try {
-      s.input(this.latest(s));
-    } catch {
-      this.log.warn('Не удалось обработать замер входа');
-    }
+    if (point.errors) s.lastError = point.at;
+    if (display.state !== 'Норма') s.clean = undefined;
+    else if (!s.clean || !last || point.at - last.at > 2500) s.clean = point.at;
+    const event = last?.state !== display.state;
+    if (event) s.events.unshift({ at: point.at, state: display.state });
+    if (display.note) s.events.unshift({ at: point.at, state: display.note });
+    s.events.length = Math.min(50, s.events.length);
+    s.timeline.push(display);
+    while (s.timeline.length > 310 || s.timeline[0].at <= point.at - 300000)
+      s.timeline.shift();
+    return this.history.record(s.number, display, event);
   }
   private tick() {
     try {
@@ -322,19 +313,13 @@ export class MediaMonitor {
       this.failed(child);
     }
   }
-  open(
-    number: number,
-    udp?: string,
-    input?: (quality: ChannelQuality) => void,
-    uri?: string,
-  ) {
+  open(number: number, udp?: string, uri?: string) {
     if (!this.enabled || this.sessions.size >= 256) return;
     const id = ++this.sequence;
     const s: Session = {
       until: Date.now() + this.warmup,
       totals: [0, 0, 0, 0, 0, 0],
       timeline: [],
-      input,
       number,
       source: udp ? 'UDP multicast' : 'HTTP MPEG-TS',
       reset: true,
@@ -345,12 +330,7 @@ export class MediaMonitor {
     };
     const write = (data: Buffer) => {
       if (!this.sessions.has(id)) return;
-      if (
-        !this.child ||
-        this.blocked ||
-        data.length > 1048576 ||
-        (input && this.child.stdin.writableLength >= 512 * 1024)
-      ) {
+      if (!this.child || this.blocked || data.length > 1048576) {
         s.dropped += data.length;
         s.total += data.length;
         s.reset = true;
@@ -408,24 +388,22 @@ export class MediaMonitor {
         this.send(id, 0xffffffff);
         s.reset = false;
       }
-      if (!input) {
-        const key = uri ? createHash('sha256').update(uri).digest('hex') : '';
-        const old = this.recent.get(number);
-        if (old && Date.now() - (old.timeline.at(-1)?.at ?? old.at) < 300000) {
-          s.timeline = old.timeline;
-          s.events = old.events;
-          s.switched = !!key && !!old.key && old.key !== key;
-        }
-        this.recent.delete(number);
-        this.recent.set(number, {
-          key,
-          timeline: s.timeline,
-          events: s.events,
-          at: Date.now(),
-        });
-        if (this.recent.size > 256)
-          this.recent.delete(this.recent.keys().next().value);
+      const key = uri ? createHash('sha256').update(uri).digest('hex') : '';
+      const old = this.recent.get(number);
+      if (old && Date.now() - (old.timeline.at(-1)?.at ?? old.at) < 300000) {
+        s.timeline = old.timeline;
+        s.events = old.events;
+        s.switched = !!key && !!old.key && old.key !== key;
       }
+      this.recent.delete(number);
+      this.recent.set(number, {
+        key,
+        timeline: s.timeline,
+        events: s.events,
+        at: Date.now(),
+      });
+      if (this.recent.size > 256)
+        this.recent.delete(this.recent.keys().next().value);
       return { write, close, connected: () => this.sessions.has(id) };
     } catch {
       close();
@@ -437,14 +415,14 @@ export class MediaMonitor {
     return {
       source: s?.source,
       current: fresh ? s.latest : undefined,
-      state: fresh ? (s.input ? point : s.timeline.at(-1))?.state : undefined,
+      state: fresh ? s.timeline.at(-1)?.state : undefined,
       measuredAt: point?.at,
     };
   }
   overview() {
     const channels = new Map<number, ChannelQuality>();
     for (const session of this.sessions.values())
-      if (!session.input) channels.set(session.number, this.latest(session));
+      channels.set(session.number, this.latest(session));
     return {
       enabled: this.enabled,
       online: !!this.child && Date.now() - this.ack < 3500,
@@ -453,7 +431,7 @@ export class MediaMonitor {
   }
   snapshot(number: number) {
     const s = Array.from(this.sessions.values()).find(
-      (v) => !v.input && v.number === number,
+      (v) => v.number === number,
     );
     return {
       enabled: this.enabled,

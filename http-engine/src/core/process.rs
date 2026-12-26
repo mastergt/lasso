@@ -160,7 +160,7 @@ impl Channel {
             "broken":self.plan.inputs.iter().filter(|i|i.broken).map(|i|&i.uri).collect::<Vec<_>>()})
     }
     fn launch(&mut self, state: &Shared, forced: Option<usize>) -> io::Result<()> {
-        self.reserve.confirmed = false;
+        self.reserve.confirmed = 0;
         self.reserve.reset_quality();
         self.retry = None;
         let Some(index) = forced.or_else(|| self.plan.inputs.iter().position(|i| !i.broken)) else {

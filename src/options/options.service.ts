@@ -78,11 +78,14 @@ export class OptionsService {
   async setReserveQuality(value: ReserveQuality) {
     if (!validReserveQuality(value))
       throw new BadRequestException(
-        'Проверьте пороги и каналы. Имена профилей должны быть уникальны, канал из расписания можно назначить только одному профилю.',
+        'Проверьте параметры FFprobe и каналы. Имена профилей должны быть уникальны, канал из расписания можно назначить только одному профилю.',
       );
     const { enabled, channels, interval, seconds, minKbps, maxCc, maxPes } =
       value;
     const settings = {
+      timeout: value.timeout,
+      failures: value.failures,
+      successes: value.successes,
       ...(value.profiles?.length
         ? {
             profiles: value.profiles.map((p) => ({

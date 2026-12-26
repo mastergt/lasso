@@ -15,6 +15,60 @@
     <div class="container">
         <div class="row">
             <div class="col">
+                <h2 class="h5 mt-4 mb-3">Источники</h2>
+                <p>Профиль резервирования: {{reserveLabel}}</p>
+                <div id="inputChecks" data-channel="{{number}}"><div id="inputNotice" role="alert" class="alert alert-warning" hidden></div></div>
+                <table class="table sources">
+                    <thead>
+                        <tr>
+                            <th scope="col">#</th>
+                            <th scope="col">Адрес источника</th>
+                            <th scope="col">Состояние источника</th>
+                            <th scope="col">Переключение (UTC)</th>
+                            {{#if isAdmin}}
+                            <th scope="col"></th>
+                            <th scope="col"></th>
+                            {{/if}}
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {{#each inputs}}
+                        <tr class=table-{{this.trclass}}>
+                            <th scope="row">{{this.priority}}</th>
+                            <td>{{this.uri}}{{#if this.preferred}}<small>Источник возврата</small>{{/if}}</td>
+                            <td data-priority="{{this.priority}}" {{#if @root.isAdmin}}data-admin{{/if}}><span data-state>{{this.status}}</span>
+                                <small data-codecs class="d-block text-muted">{{this.probeLabel}}</small>
+                                <small data-output-codecs class="text-muted" {{#unless this.live}}hidden{{/unless}}></small>
+                                <div><small data-input-result="{{this.diagnosticId}}"></small></div>
+                                {{#if this.canCheck}}
+                                {{#if @root.isAdmin}}
+                                <button type="button" class="btn btn-light btn-sm mt-2" data-check-input="{{this.diagnosticId}}" data-priority="{{this.priority}}">Проверить вход</button>
+                                {{/if}}
+                                {{/if}}
+                            </td>
+                            <td>{{this.taskLabel}}
+                                {{#if @root.isAdmin}}
+                                {{#if this.canCancel}}
+                                <button type="button" class="btn btn-outline-danger btn-sm" name="cancelSwitch"
+                                    data-number="{{../number}}" data-uri="{{this.uri}}" data-at="{{this.scheduled.at}}">Отменить</button>
+                                {{/if}}
+                                {{/if}}
+                            </td>
+                            {{#if @root.isAdmin}}
+                            <td><form action="/streams/switch" method="POST">
+                                <input type="hidden" name="uri" value="{{this.uri}}">
+                                <input type="hidden" name="number" value="{{../number}}">
+                                <input type="hidden" name="name" value="{{../name}}">
+                                <button type="submit" class="btn btn-warning btn-sm" {{#if this.buttonDisabled}}disabled{{/if}}>Переключить</button>
+                            </form></td>
+                            <td><button name="shedule" class="btn btn-success btn-sm" {{#if this.buttonDisabled}}disabled{{/if}} data-bs-toggle="modal"
+                                    data-bs-target="#switchModal" data-number="{{../number}}" data-uri="{{this.uri}}">По времени</button>
+                            </td>
+                            {{/if}}
+                        </tr>
+                        {{/each}}
+                    </tbody>
+                </table>
                 {{> outputs}}
                 <p id="dnsResult" role="status" hidden></p>
                 <div id="outputError" class="text-danger" hidden>Не удалось обновить состояние выходов. Показаны последние данные.</div>
@@ -82,62 +136,6 @@
                         <details><summary>Изменения состояния</summary><ul id="qualityEvents" class="mt-2 mb-0"></ul></details>
                     </div>
                 </section>
-                <h2 class="h5 mt-4 mb-3">Источники</h2>
-                <p>Профиль резервирования: {{reserveLabel}}</p>
-                <table class="table sources">
-                    <thead>
-                        <tr>
-                            <th scope="col">#</th>
-                            <th scope="col">Адрес источника</th>
-                            <th scope="col">Состояние источника</th>
-                            <th scope="col">Переключение (UTC)</th>
-                            {{#if isAdmin}}
-                            <th scope="col"></th>
-                            <th scope="col"></th>
-                            {{/if}}
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {{#each inputs}}
-                        <tr class=table-{{this.trclass}}>
-                            <th scope="row">{{this.priority}}</th>
-                            <td>{{this.uri}}{{#if this.preferred}}<small>Источник возврата</small>{{/if}}</td>
-                            <td>{{this.status}}
-                                {{#if this.isActive}}
-                                {{#if @root.isAdmin}}
-                                <div class="mt-2"><button type="button" class="btn btn-light btn-sm" data-check-input="{{this.diagnosticId}}" data-priority="{{this.priority}}">Проверить вход</button></div>
-                                {{/if}}
-                                {{/if}}
-                            </td>
-                            <td>{{this.taskLabel}}
-                                {{#if @root.isAdmin}}
-                                {{#if this.canCancel}}
-                                <button type="button" class="btn btn-outline-danger btn-sm" name="cancelSwitch"
-                                    data-number="{{../number}}" data-uri="{{this.uri}}" data-at="{{this.scheduled.at}}">Отменить</button>
-                                {{/if}}
-                                {{/if}}
-                            </td>
-                            {{#if @root.isAdmin}}
-                            {{#if this.buttonDisabled}}
-                            <td><button type="submit" class="btn btn-success btn-sm" disabled>Переключить</button></td>
-                            <td><button type="submit" class="btn btn-success btn-sm" disabled>По времени</button>
-                            </td>
-                            {{else}}
-                            <td><form action="/streams/switch" method="POST">
-                                <input type="hidden" name="uri" value="{{this.uri}}">
-                                <input type="hidden" name="number" value="{{../number}}">
-                                <input type="hidden" name="name" value="{{../name}}">
-                                <button type="submit" class="btn btn-warning btn-sm">Переключить</button>
-                            </form></td>
-                            <td><button name="shedule" class="btn btn-success btn-sm" data-bs-toggle="modal"
-                                    data-bs-target="#switchModal" data-number="{{../number}}" data-uri="{{this.uri}}">По времени</button>
-                            </td>
-                            {{/if}}
-                            {{/if}}
-                        </tr>
-                        {{/each}}
-                    </tbody>
-                </table>
                 <section class="card mt-3">
                     <div class="card-header">Автоматический выбор источника</div>
                     <div class="card-body">
@@ -161,29 +159,13 @@
                                 <input type="checkbox" class="form-check-input" id="offlineReturn" {{#if offlineReturn}}checked{{/if}}>
                                 <label for="offlineReturn">Возвращаться на выбранный вход без NestJS по FFprobe</label>
                             </div>
-                            <p class="form-text">Через 30 секунд без связи с NestJS ядро начнёт проверки. При установленном флажке для возврата достаточно медиадорожек FFprobe. При снятом флажке возврат требует проверки MPEG-TS через lasso-media. Для HLS доступен только FFprobe.</p>
+                            <p class="form-text">Без NestJS возврат выполняется только при установленном флажке.</p>
                             {{/if}}
-                            <p class="form-text">Для местных новостей выберите вход по таблице выше. Возврат работает отдельно от перехода по качеству. Нужны две успешные плановые проверки подряд и минимум 2 минуты на текущем входе. Для HLS проверяется только наличие дорожек.</p>
-                            <p class="form-text">Канал должен быть в расписании «Качество резервных входов». Переключение перезапускает FFmpeg и может кратковременно прервать эфир. Ручное переключение и задание по времени приостанавливают автоматику.</p>
+                            <p class="form-text">FFprobe проверяет наличие медиадорожек. Качество MPEG-TS контролируется на выходе. После смены входа действует защита 2 минуты. Ручная смена и задание по времени приостанавливают автоматику. Настройте расписание в «Проверка резервов».</p>
                             <button type="submit" class="btn btn-primary">{{#if automationPaused}}Сохранить и возобновить{{else}}Сохранить автоматику{{/if}}</button>
                             <div role="alert" id="automationMessage" class="mt-2"></div>
                         </form>
                         {{/if}}
-                    </div>
-                </section>
-                <section class="card mt-3" id="inputChecks" data-channel="{{number}}">
-                    <div class="card-header">Диагностика входов до FFmpeg</div>
-                    <div class="card-body">
-                        <p class="text-muted">Отдельное подключение до 30 секунд. HTTP MPEG-TS и UDP multicast проверяет Rust, для HLS (.m3u8) FFprobe определяет дорожки. Последняя проверка видна до 5 минут для ручного запуска и до суток для планового. Ручные проверки не переключают эфир.</p>
-                        <div id="inputNotice" role="alert" class="alert alert-warning" hidden></div>
-                        {{#each inputs}}
-                        <div data-input-result="{{this.diagnosticId}}" class="mb-2" hidden>
-                            <strong>Вход {{this.priority}}</strong> · <span></span>
-                            <div></div>
-                            <small class="text-muted"></small>
-                        </div>
-                        {{/each}}
-                        <div id="noInputChecks" class="text-muted">Нет результатов проверок</div>
                     </div>
                 </section>
             </div>

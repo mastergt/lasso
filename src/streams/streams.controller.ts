@@ -18,7 +18,7 @@ import { LoggerService } from '../logger/logger.service';
 import { StreamsService } from './streams.service';
 import { CommandJournal } from './command-journal';
 import { Response } from 'express';
-import { Stream, LogStreamInput, LogStream } from './stream.interface';
+import { Stream, LogStream } from './stream.interface';
 import { AuthGuard } from '../auth/auth.guard';
 import { Operate, View } from '../auth/access';
 import { AuthenticatedRequest } from '../auth/auth.service';
@@ -29,8 +29,8 @@ import { reserveFor } from '../options/options.interface';
 import { checkbox } from '../db/configuration';
 import { livePath } from './http-settings';
 import { normalizeStreamNumber } from './stream-number';
-import { outcomes, utcTime } from './switch-time';
-import { diagnosticId } from './input-diagnostics';
+
+import { diagnosticId, inputRows } from './input-diagnostics';
 import { outputHost, inspectOutput } from './output-dns';
 /**
  * Контроллер для управления потоками.
@@ -157,7 +157,7 @@ export class StreamsController {
       const plan = (await this.options.getOptions())?.reserveQuality;
       if (!reserveFor(plan, number))
         throw new ConflictException(
-          'Добавьте канал в расписание «Качество резервных входов» в настройках.',
+          'Добавьте канал в расписание «Проверка резервов» в настройках.',
         );
     }
     await this.service.setAutomation(
@@ -179,48 +179,7 @@ export class StreamsController {
     this.logger.trace(data, this.prefix, '[renderLogsPage]');
     const stream = await this.service.findStream(data.number);
     if (!stream) throw new NotFoundException('Поток не найден');
-    const onlineStream = await this.service.findRunningStream(data.number);
-    const logStreamInputs: LogStreamInput[] = [];
-    stream.inputs.forEach((inpt) => {
-      // Копирование объектов!
-      logStreamInputs.push(Object.assign({}, inpt) as LogStreamInput);
-    });
-    for (const el of logStreamInputs) {
-      el.diagnosticId = diagnosticId(stream.number, el);
-      el.preferred = el.uri === stream.automation?.preferredUri;
-      if (el.scheduled) {
-        const { at, status, finishedAt } = el.scheduled;
-        el.canCancel = !status;
-        el.taskLabel = !Number.isFinite(utcTime(at))
-          ? `Старое задание (${at}) без даты. Назначьте заново.`
-          : `${at} — ${status ? outcomes[status] : 'Запланировано'}${finishedAt ? ` (${finishedAt})` : ''}`;
-      }
-      if (!el.isActive) {
-        el.trclass = 'secondary';
-        el.status = 'Выключен';
-        el.buttonDisabled = true;
-        continue;
-      }
-      if (
-        el.isBroken &&
-        !(onlineStream?.stats.processAlive && el.uri === onlineStream.uri)
-      ) {
-        el.trclass = 'danger';
-        el.status = 'Сломан';
-        el.buttonDisabled = true;
-      } else {
-        el.trclass = el.lastTimeCheck ? 'success' : 'secondary';
-        el.status = el.lastTimeCheck ? 'Доступен, в резерве' : 'Не проверен';
-        el.buttonDisabled = false;
-      }
-      if (onlineStream?.stats.processAlive && el.uri === onlineStream.uri) {
-        el.status = onlineStream.stats.isRunning
-          ? 'Рабочий, онлайн'
-          : onlineStream.stats.status;
-        el.trclass = onlineStream.stats.isRunning ? 'success' : 'warning';
-        el.buttonDisabled = true;
-      }
-    }
+    const logStreamInputs = inputRows(stream, this.service);
     const admin = req.auth?.role === 'admin';
     if (!admin)
       for (const input of logStreamInputs) input.uri = redactText(input.uri);
@@ -233,8 +192,8 @@ export class StreamsController {
       name: stream.name,
       failover: !!stream.automation?.failover,
       reserveLabel: profile
-        ? `${profile.name || 'Общий'} · ${{ observe: 'только наблюдение', return: 'разрешён только возврат', channel: 'по флажкам канала' }[profile.mode]} · ${profile.settings.seconds} с · от ${profile.settings.minKbps} Кбит/с · CC ≤ ${profile.settings.maxCc} · PES ≤ ${profile.settings.maxPes}`
-        : 'Канал вне расписания качества',
+        ? `${profile.name || 'Общий'} · ${{ observe: 'только наблюдение', return: 'разрешён только возврат', channel: 'по флажкам канала' }[profile.mode]} · FFprobe до ${profile.settings.timeout} с · Отказ: ${profile.settings.failures} · Восстановление: ${profile.settings.successes}`
+        : 'Общие настройки FFprobe',
       independentCore: this.service.independentCore,
       offlineReturn: !!stream.automation?.offlineReturn,
       automationPaused: !!stream.automation?.paused,

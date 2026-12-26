@@ -2,8 +2,8 @@
   const panel = document.getElementById('inputChecks');
   const url = `/streams/${panel.dataset.channel}/input-quality`;
   const notice = document.getElementById('inputNotice');
-  const buttons = [...document.querySelectorAll('[data-check-input]')];
-  const rows = [...panel.querySelectorAll('[data-input-result]')];
+  let buttons = [...document.querySelectorAll('[data-check-input]')];
+  const rows = [...document.querySelectorAll('[data-input-result]')];
   const form = document.getElementById('automationForm');
   const offline = document.getElementById('offlineReturn');
   if (offline) {
@@ -39,7 +39,11 @@
               'X-CSRF-Token': document.querySelector('meta[name=csrf-token]')
                 .content,
             },
-            body: JSON.stringify({ failover, preferred, offlineReturn: !!offline?.checked }),
+            body: JSON.stringify({
+              failover,
+              preferred,
+              offlineReturn: !!offline?.checked,
+            }),
             signal: AbortSignal.timeout(6000),
           },
         );
@@ -55,43 +59,46 @@
   let timer,
     active = false,
     version = 0;
+  function refresh(inputs) {
+    for (const row of rows) {
+      const cell = row.closest('td');
+      const input = inputs.find((i) => i.id === row.dataset.inputResult);
+      const button = cell.querySelector('[data-check-input]');
+      if (!input?.canCheck) button?.remove();
+      const tr = cell.closest('tr');
+      if (!input) {
+        cell.querySelector('[data-state]').textContent =
+          'Источник изменён. Обновите страницу.';
+        for (const b of tr.querySelectorAll('button')) b.disabled = true;
+        continue;
+      }
+      tr.className = 'table-' + input.trclass;
+      cell.querySelector('[data-state]').textContent = input.status;
+      cell.querySelector('[data-codecs]').textContent = input.probeLabel || '';
+      cell.querySelector('[data-output-codecs]').hidden = !input.live;
+      row.hidden = !!input.live;
+      for (const b of tr.querySelectorAll('form button,[name=shedule]'))
+        b.disabled = input.buttonDisabled;
+      if (input.canCheck && cell.hasAttribute('data-admin') && !button) {
+        const b = document.createElement('button');
+        b.className = 'btn btn-light btn-sm mt-2';
+        b.type = 'button';
+        b.dataset.checkInput = input.id;
+        b.dataset.priority = cell.dataset.priority;
+        cell.append(b);
+      }
+    }
+    buttons = [...document.querySelectorAll('[data-check-input]')];
+  }
   function render(results) {
     const byId = new Map(results.map((r) => [r.id, r]));
     active = results.some((r) => !r.finished);
-    let count = 0;
     for (const row of rows) {
       const r = byId.get(row.dataset.inputResult);
-      row.hidden = !r;
-      if (!r) continue;
-      count++;
-      const seconds = Math.round(
-        ((r.finished || r.measuredAt || r.started) - r.started) / 1000,
-      );
-      const title = row.querySelector('span');
-      title.textContent = `${r.automatic ? 'По расписанию' : 'Вручную'} · ${r.mode} · ${r.message} · ${new Date(r.started).toLocaleString('ru-RU')} (${seconds} с)`;
-      const e = r.errors;
-      const line = row.querySelector('div');
-      const last = r.samples
-        ? `Последний замер: ${r.state} · ${(r.bps / 1e6).toFixed(2)} Мбит/с`
+      row.textContent = r
+        ? [r.message, r.decision].filter(Boolean).join(' · ')
         : '';
-      line.textContent = [
-        r.decision,
-        r.verdict,
-        last,
-        r.automatic && r.samples
-          ? `Среднее: ${Math.round(r.meanKbps)} Кбит/с`
-          : '',
-        ...r.tracks,
-      ]
-        .filter(Boolean)
-        .join(' · ');
-      const summary = row.querySelector('small');
-      summary.textContent = r.samples
-        ? `Замеров: ${r.samples} · Всего ошибок: CC ${e.cc} · TEI ${e.tei} · PES ${e.pes} · PSI ${e.psi} · PCR > 100 мс: ${e.pcr} · Потеря синхронизации: ${e.syncBytes} Б`
-        : '';
-      if (r.incomplete) summary.textContent += ' · Данные неполные';
     }
-    document.getElementById('noInputChecks').hidden = count > 0;
     for (const b of buttons) {
       const result = byId.get(b.dataset.checkInput);
       const running = result && !result.finished;
@@ -116,11 +123,12 @@
           },
           body: JSON.stringify(command),
         });
-      const response = await fetch(url, options);
+      const response = await fetch(command ? url : url + '?state=1', options);
       const data = await response.json();
       if (current !== version) return;
       if (!response.ok) throw Error(data.message || 'Ошибка проверки');
-      render(data);
+      if (!command) refresh(data.inputs);
+      render(command ? data : data.results);
       if (command || notice.dataset.network === 'true') notice.hidden = true;
     } catch (error) {
       if (current !== version) return;
@@ -132,21 +140,22 @@
     } finally {
       if (current === version) {
         buttons.forEach((b) => (b.disabled = false));
-        timer = setTimeout(() => update(), active ? 1000 : 10000);
+        timer = setTimeout(() => update(), active || command ? 700 : 3000);
       }
     }
   }
-  for (const b of buttons)
-    b.onclick = () => {
-      const action = b.dataset.action || 'start';
-      if (
-        action === 'start' &&
-        !confirm(
-          `Проверить вход ${b.dataset.priority}? Будет открыто дополнительное подключение на срок до 30 секунд. Проверьте лимиты поставщика: новое соединение может вытеснить рабочее.`,
-        )
+  document.addEventListener('click', (event) => {
+    const b = event.target.closest('[data-check-input]');
+    if (!b) return;
+    const action = b.dataset.action || 'start';
+    if (
+      action === 'start' &&
+      !confirm(
+        `Проверить вход ${b.dataset.priority}? Будет открыто дополнительное подключение через FFprobe. Проверьте лимиты поставщика: новое соединение может вытеснить рабочее.`,
       )
-        return;
-      update({ id: b.dataset.checkInput, action });
-    };
+    )
+      return;
+    update({ id: b.dataset.checkInput, action });
+  });
   update();
 })();

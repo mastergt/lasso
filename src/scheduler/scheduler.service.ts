@@ -2,7 +2,11 @@ import { Injectable } from '@nestjs/common';
 import { LoggerService } from '../logger/logger.service';
 import { StreamsService } from '../streams/streams.service';
 import { DbService } from '../db/db.service';
-import { RefreshStreams, validInterval } from '../options/options.interface';
+import {
+  RefreshStreams,
+  validInterval,
+  reserveFor,
+} from '../options/options.interface';
 import { AnalyserService } from '../streams/analyser.service';
 import { EventsService } from '../events/events.service';
 import { Stream } from '../streams/stream.interface';
@@ -90,8 +94,16 @@ export class SchedulerService {
       const streams = await this.service.findAllStreams();
       if (this.closing || !this.intervalMs || revision !== this.revision)
         return;
+      const settings = await this.db.storage
+        .getData('/settings')
+        .catch(() => undefined);
       const results = await Promise.allSettled(
-        streams.map((stream) => this.analyzeService.checkStream(stream)),
+        streams
+          .filter(
+            (s) =>
+              !s.isActive || !reserveFor(settings?.reserveQuality, s.number),
+          )
+          .map((stream) => this.analyzeService.checkStream(stream)),
       );
       for (const result of results) {
         if (result.status === 'rejected')
