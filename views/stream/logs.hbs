@@ -38,6 +38,7 @@
                             <td>{{this.uri}}{{#if this.preferred}}<small>Источник возврата</small>{{/if}}</td>
                             <td data-priority="{{this.priority}}" {{#if @root.isAdmin}}data-admin{{/if}}><span data-state>{{this.status}}</span>
                                 <small data-codecs class="d-block text-muted">{{this.probeLabel}}</small>
+                                <small data-probe-times class="d-block text-muted" {{#unless this.live}}data-check="{{this.lastTimeCheck}}" data-success="{{this.lastSuccess}}"{{/unless}}></small>
                                 <small data-output-codecs class="text-muted" {{#unless this.live}}hidden{{/unless}}></small>
                                 <div><small data-input-result="{{this.diagnosticId}}"></small></div>
                                 {{#if this.canCheck}}

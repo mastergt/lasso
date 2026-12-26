@@ -1,7 +1,7 @@
 (() => {
   const el = (key) => document.getElementById('quality' + key);
   const endpoint = `/streams/${el('').dataset.channel}/quality`;
-  const time = (at) => new Date(Number(at)).toLocaleString('ru-RU');
+  const time = (at) => window.lassoTime(Number(at));
   const mb = (bps) => (bps / 1e6).toFixed(2);
   const set = (key, value) => {
     el(key).textContent = value;

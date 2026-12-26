@@ -10,16 +10,16 @@
     <div class="alert alert-warning" role="alert">Ошибка чтения или записи журнала. Часть записей может отсутствовать.</div>
     {{/if}}
     {{#if entries}}
-    <p class="text-muted">Записей: {{total}}. Время указано в UTC. Принятая команда запуска ещё не подтверждает вещание.</p>
+    <p class="text-muted">Записей: {{total}}. Принятая команда запуска ещё не подтверждает вещание.</p>
     <div class="table-responsive">
         <table class="table table-striped align-middle">
             <thead>
-                <tr><th>Время (UTC)</th><th>Пользователь</th><th>Роль</th><th>Канал</th><th>Действие</th><th>Источник команды</th><th>Результат</th></tr>
+                <tr><th>Время</th><th>Пользователь</th><th>Роль</th><th>Канал</th><th>Действие</th><th>Источник команды</th><th>Результат</th></tr>
             </thead>
             <tbody>
                 {{#each entries}}
                 <tr>
-                    <td class="text-nowrap">{{time}}</td>
+                    <td class="text-nowrap" data-instant="{{at}}">{{time}} UTC</td>
                     <td>{{#if login}}{{login}}<br><small class="text-muted">{{username}}</small>{{else}}{{username}}{{/if}}
                         <div class="small text-muted">{{provider}}</div></td>
                     <td>{{role}}</td>

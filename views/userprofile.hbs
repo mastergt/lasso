@@ -6,6 +6,11 @@
     <section class="card compact"><div class="card-body">
         <h2 class="h5">{{username}}</h2>
         <div class="text-muted">Роль: {{role}}</div>
+        <hr>
+        <label for="displayZone">Часовой пояс интерфейса</label>
+        <select id="displayZone" class="form-select" aria-describedby="zoneStatus"></select>
+        <div class="form-text">Выбор сохраняется в этом браузере. Время заданий в планировщике — UTC.</div>
+        <div id="zoneStatus" role="status" class="form-text"></div>
         {{#if hasPassword}}
         <hr>
         {{#if error}}<div class="alert alert-danger" role="alert">{{error}}</div>{{/if}}

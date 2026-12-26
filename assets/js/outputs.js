@@ -56,7 +56,7 @@
             });
             const data = await response.json();
             result.textContent = response.ok
-                ? `${data.host}: ${data.addresses.join(', ')} · Ответ сервера на ${new Date().toLocaleTimeString()}. Адрес действующего соединения может отличаться.`
+                ? `${data.host}: ${data.addresses.join(', ')} · Ответ сервера на ${window.lassoTime(Date.now(), true)}. Адрес действующего соединения может отличаться.`
                 : data.message || 'Ошибка DNS';
         } catch { result.textContent = 'Не удалось проверить DNS.'; }
         finally {

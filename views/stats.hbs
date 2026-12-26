@@ -15,8 +15,8 @@
     <p class="text-muted">FFprobe · Выполняется: {{metrics.probes.active}} · В очереди: {{metrics.probes.queued}}</p>
     {{#if progress}}
     <table class="table table-sm">
-        <thead><tr><th>Поток</th><th>Состояние</th><th>Последний прогресс (UTC)</th></tr></thead>
-        <tbody>{{#each progress}}<tr><td>{{number}}</td><td>{{state}}</td><td>{{time}}</td></tr>{{/each}}</tbody>
+        <thead><tr><th>Поток</th><th>Состояние</th><th>Последний прогресс</th></tr></thead>
+        <tbody>{{#each progress}}<tr><td>{{number}}</td><td>{{state}}</td><td data-instant="{{time}}">{{time}}</td></tr>{{/each}}</tbody>
     </table>
     {{/if}}
     <h2 class="h5 mt-4">Статистика GPU</h2>

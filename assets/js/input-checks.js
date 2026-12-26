@@ -4,6 +4,16 @@
   const notice = document.getElementById('inputNotice');
   let buttons = [...document.querySelectorAll('[data-check-input]')];
   const rows = [...document.querySelectorAll('[data-input-result]')];
+  function probeTimes(el, checked, success) {
+    el.textContent = [
+      checked && 'Проверка: ' + window.lassoTime(checked * 1000),
+      success && 'Успех: ' + window.lassoTime(success * 1000),
+    ]
+      .filter(Boolean)
+      .join(' · ');
+  }
+  for (const el of document.querySelectorAll('[data-probe-times]'))
+    probeTimes(el, Number(el.dataset.check), Number(el.dataset.success));
   const form = document.getElementById('automationForm');
   const offline = document.getElementById('offlineReturn');
   if (offline) {
@@ -75,6 +85,11 @@
       tr.className = 'table-' + input.trclass;
       cell.querySelector('[data-state]').textContent = input.status;
       cell.querySelector('[data-codecs]').textContent = input.probeLabel || '';
+      probeTimes(
+        cell.querySelector('[data-probe-times]'),
+        !input.live && input.lastTimeCheck,
+        !input.live && input.lastSuccess,
+      );
       cell.querySelector('[data-output-codecs]').hidden = !input.live;
       row.hidden = !!input.live;
       for (const b of tr.querySelectorAll('form button,[name=shedule]'))

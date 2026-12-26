@@ -156,7 +156,7 @@
       render();
       text(
         el('updated'),
-        'Обновлено в ' + new Date(data.at).toLocaleTimeString('ru-RU'),
+        'Обновлено в ' + window.lassoTime(data.at, true),
       );
       status(
         true,

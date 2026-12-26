@@ -40,17 +40,8 @@ export function inputRows(stream: Stream, service: StreamsService) {
   }));
   for (const el of logStreamInputs) {
     el.canCheck = el.isActive && !service.inputOccupied(el.uri);
-    const checked = (n: number) =>
-      new Date(n * 1000).toLocaleString('ru-RU', { timeZone: 'UTC' }) + ' UTC';
-    const codecs = el.streams
+    el.probeLabel = el.streams
       ?.filter((t) => /^(audio|video): [a-z0-9_]+$/i.test(t))
-      .join(' · ');
-    el.probeLabel = [
-      codecs,
-      el.lastTimeCheck && 'Проверка: ' + checked(el.lastTimeCheck),
-      el.lastSuccess && 'Успех: ' + checked(el.lastSuccess),
-    ]
-      .filter(Boolean)
       .join(' · ');
     el.diagnosticId = diagnosticId(stream.number, el);
     el.preferred = el.uri === stream.automation?.preferredUri;
@@ -280,6 +271,8 @@ export class InputDiagnosticsController {
           trclass,
           canCheck,
           probeLabel,
+          lastTimeCheck,
+          lastSuccess,
           live,
           buttonDisabled,
         }) => ({
@@ -288,6 +281,8 @@ export class InputDiagnosticsController {
           trclass,
           canCheck,
           probeLabel,
+          lastTimeCheck,
+          lastSuccess,
           live,
           buttonDisabled,
         }),

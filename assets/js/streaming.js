@@ -60,7 +60,7 @@
     const mib = channels.reduce((n, c) => n + c.bytes, 0) / 1048576;
     const base = `http://${host === '0.0.0.0' ? location.hostname : host}:${port}`;
     el('state').textContent = started
-      ? `Работает · ${data.engine} · ${host}:${port} · с ${new Date(started).toLocaleString()}${data.droppedBytes ? ' · Пропущено при передаче: '+data.droppedBytes+' Б' : ''}`
+      ? `Работает · ${data.engine} · ${host}:${port} · с ${window.lassoTime(started)}${data.droppedBytes ? ' · Пропущено при передаче: '+data.droppedBytes+' Б' : ''}`
       : 'HTTP остановлен';
     el('summary').textContent =
       `Каналов: ${channels.length} · Клиентов: ${clients.length}/${settings.maxClientsTotal} · Выдача: ${rate(clients)} Мбит/с · Буфер: ${mib.toFixed(1)} МиБ`;
@@ -131,7 +131,7 @@
           'clients',
           name,
           c.ip,
-          new Date(c.since).toLocaleString(),
+          window.lassoTime(c.since),
           Math.floor((Date.now() - c.since) / 1000),
           c.mbps.toFixed(2),
           (c.bytes / 1048576).toFixed(2),

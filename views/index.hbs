@@ -48,7 +48,7 @@
                     </td>
                     <td data-label="Профиль">{{ffmpegProfile}}<small>PID: {{#if ffmpegStats.pid}}{{ffmpegStats.pid}}{{else}}—{{/if}}</small></td>
                     <td data-label="Последний старт" data-order="{{ffmpegStats.lastStartTime}}">
-                        {{#if ffmpegStats.lastStartTimePretty}}{{ffmpegStats.lastStartTimePretty}}{{else}}—{{/if}}
+                        {{#if ffmpegStats.lastStartTimePretty}}<span data-instant="{{ffmpegStats.lastStartTime}}">{{ffmpegStats.lastStartTimePretty}}</span>{{else}}—{{/if}}
                         <small data-since="{{#if ffmpegStats.isRunning}}{{ffmpegStats.lastStartTime}}{{/if}}"></small>
                     </td>
                     <td data-label="HTTP" data-order="{{httpMetrics.clients}}">
