@@ -39,9 +39,9 @@
           <label class="col-md-6">IPv4 для прослушивания *<input class="form-control" id="host" required></label>
           <label class="col-md-6">IPv6 для прослушивания *<input class="form-control" id="host6" placeholder="::1" required></label>
           <div class="col-12">
-            <label for="publicUrl">Публичный адрес для ссылок и M3U</label>
-            <input class="form-control" id="publicUrl" placeholder="http.stream.example.ru" aria-describedby="publicUrlHelp" spellcheck="false">
-            <div class="form-text" id="publicUrlHelp">Домен без схемы означает HTTP. По умолчанию используется порт сервера. Для прокси укажите внешний порт, например tv.example.ru:80 или https://tv.example.ru:443. Пустое поле — IP и порт сервера.</div>
+            <label for="publicUrl">Публичный базовый URL</label>
+            <input class="form-control" id="publicUrl" placeholder="http://tv.example.ru:8080/media" aria-describedby="publicUrlHelp" spellcheck="false">
+            <div class="form-text" id="publicUrlHelp">Укажите внешний порт явно, если он нестандартный. Префикс пути обязателен для всех каналов и M3U: например, /media/live/1 и /media/playlist.m3u. Без схемы используется HTTP. Пустое поле — IP и порт сервера.</div>
           </div>
           <label class="col-md-6">Буфер канала, мс<input class="form-control" id="bufferMs" type="number" min="100" max="10000" required></label>
           <label class="col-md-6">Ожидание восстановления, с<input class="form-control" id="clientTimeoutSec" type="number" min="1" max="120" required></label>

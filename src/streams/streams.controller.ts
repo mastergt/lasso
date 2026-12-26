@@ -27,7 +27,7 @@ import { ProfilesService } from '../profiles/profiles.service';
 import { OptionsService } from '../options/options.service';
 import { reserveFor } from '../options/options.interface';
 import { checkbox } from '../db/configuration';
-import { authority, livePath, publicBase } from './http-settings';
+import { authority, livePath } from './http-settings';
 import { normalizeStreamNumber } from './stream-number';
 
 import { diagnosticId, inputRows } from './input-diagnostics';
@@ -213,7 +213,7 @@ export class StreamsController {
       req.auth.role === 'admin' ? uri : redactText(uri);
     const addresses = new Set<string>();
     if (live?.started) {
-      if (live.publicUrl) addresses.add(publicBase(live));
+      if (live.publicUrl) addresses.add(live.publicUrl);
       else
         for (const family of live.families) {
           const host = family === 'ipv6' ? live.host6 : live.host;

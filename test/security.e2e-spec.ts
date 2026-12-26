@@ -690,11 +690,11 @@ describe('HTTP and WebSocket security with real AuthModule/JWT', () => {
     expect(text).toContain('udp://239.1.1.5:1234');
     expect(text).toContain('http://127.0.0.1:8081/live/actual');
     expect(text).toContain('http://[2001:db8::1]:8081/live/actual');
-    live.publicUrl = 'http://http.stream.example.ru';
+    live.publicUrl = 'http://http.stream.example.ru/media';
     await get()
       .set('Cookie', admin.cookie)
       .expect(200)
-      .expect(/http:\/\/http\.stream\.example\.ru:8081\/live\/actual/);
+      .expect(/http:\/\/http\.stream\.example\.ru\/media\/live\/actual/);
     expect(text).toContain('Клиентов: 2');
     expect(text).toContain('после перезапуска');
     expect(text).not.toContain(streamFixture().output);

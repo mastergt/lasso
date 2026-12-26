@@ -9,8 +9,7 @@ import {
   authority,
   bindings,
   defaults,
-  publicOrigin,
-  publicBase,
+  normalizePublicUrl,
   validateHttp,
 } from './http-settings';
 import { TsChannel } from './ts-channel';
@@ -66,28 +65,34 @@ describe('MPEG-TS HTTP', () => {
       expect(() => validateHttp({ ...config, host6 })).toThrow();
   });
   it.each([
-    ['tv.ru', 8080, 'http://tv.ru:8080'],
-    ['tv.ru', 80, 'http://tv.ru'],
-    ['https://tv.ru', 443, 'https://tv.ru'],
-    ['tv.ru:8888', 8080, 'http://tv.ru:8888'],
-    ['tv.ru:80', 8080, 'http://tv.ru'],
-    ['https://tv.ru:443/', 8080, 'https://tv.ru'],
-  ] as const)('builds %s with listener %d', (value, port, expected) => {
-    expect(publicBase({ publicUrl: publicOrigin(value), port })).toBe(expected);
+    ['tv.ru', 'http://tv.ru'],
+    ['tv.ru:8080/media/', 'http://tv.ru:8080/media'],
+    ['https://tv.ru/a/B-2///', 'https://tv.ru/a/B-2'],
+    ['tv.ru:80', 'http://tv.ru:80'],
+    ['https://tv.ru:443/', 'https://tv.ru:443'],
+  ] as const)('normalizes %s', (value, expected) => {
+    expect(normalizePublicUrl(value)).toBe(expected);
   });
   it('normalizes the public origin without copying the listening port', () => {
-    expect(publicOrigin('http.stream.example.ru')).toBe(
+    expect(normalizePublicUrl('http.stream.example.ru')).toBe(
       'http://http.stream.example.ru',
     );
-    expect(publicOrigin('https://TV.example.ru:8443/')).toBe(
+    expect(normalizePublicUrl('https://TV.example.ru:8443/')).toBe(
       'https://tv.example.ru:8443',
     );
-    expect(publicOrigin('пример.рф')).toBe('http://xn--e1afmkfd.xn--p1ai');
-    expect(publicOrigin('')).toBe('');
+    expect(normalizePublicUrl('пример.рф')).toBe(
+      'http://xn--e1afmkfd.xn--p1ai',
+    );
+    expect(normalizePublicUrl('')).toBe('');
     for (const publicUrl of [
       'ftp://tv.ru',
       'https://user@tv.ru',
-      'tv.ru/path',
+      'tv.ru/path/../x',
+      'tv.ru/./x',
+      'tv.ru/a//x',
+      'tv.ru/%2e%2e',
+      'tv.ru/media?x',
+      'tv.ru/media#x',
       'tv.ru?x',
       'tv.ru:65536',
       'tv.ru\n#EXTINF',
@@ -203,19 +208,19 @@ describe('MPEG-TS HTTP', () => {
       expect(live.status).toBe(200);
       await s.change('save', {
         ...settings,
-        publicUrl: 'http.stream.example.ru',
+        publicUrl: 'http.stream.example.ru/media/',
       });
-      expect(s.live(1).publicUrl).toBe('http://http.stream.example.ru');
+      const published = 'http://http.stream.example.ru/media';
+      expect(s.live(1).publicUrl).toBe(published);
       expect((await s.endpoint()).port).toBe(port);
-      expect((await s.endpoint()).publicUrl).toBe(
-        `http://http.stream.example.ru:${port}`,
-      );
-      expect((await s.status()).publicUrl).toBe(
-        `http://http.stream.example.ru:${port}`,
-      );
-      expect(await (await fetch(base + '/playlist.m3u')).text()).toContain(
-        `http://http.stream.example.ru:${port}/live/1`,
-      );
+      expect((await s.endpoint()).publicUrl).toBe(published);
+      expect((await s.status()).publicUrl).toBe(published);
+      for (const path of ['/live/1', '/playlist.m3u', '/media2/live/1'])
+        expect((await fetch(base + path)).status).toBe(404);
+      expect((await fetch(base + '/media/live/1?x=1')).status).toBe(503);
+      expect(
+        await (await fetch(base + '/media/playlist.m3u')).text(),
+      ).toContain(published + '/live/1');
       await s.change('save', { ...settings, publicUrl: '' });
       expect((await fetch(base + '/live/1')).status).toBe(503);
       reserve.listen(0, '127.0.0.1');

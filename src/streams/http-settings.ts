@@ -85,38 +85,28 @@ class AccessList {
   }
 }
 
-// Only an origin is published. Channel and playlist paths remain local settings.
-export function publicOrigin(value: string = ''): string {
+export function normalizePublicUrl(value: string = ''): string {
   if (typeof value === 'string') {
     if (!value) return '';
-    const match = /^(?:https?:\/\/)?([^:/?#@\\%\s]+)(?::(\d{1,5}))?\/?$/iu.exec(
-      value,
-    );
+    const match =
+      /^([^:/?#@\\%\s]+)(?::(\d{1,5}))?((?:\/[a-zA-Z0-9._~-]+)*)\/*$/u.exec(
+        value.replace(/^https?:\/\//i, ''),
+      );
     if (
       match &&
+      !match[3].split('/').some((part) => part === '.' || part === '..') &&
       (!match[2] || (Number(match[2]) > 0 && Number(match[2]) <= 65535))
     ) {
       const url = /^https?:\/\//i.test(value) ? value : `http://${value}`;
       if (outputHost(url)) {
         const { protocol, hostname } = new URL(url);
-        // URL.origin strips explicit :80/:443, which may override an internal port.
-        return `${protocol}//${hostname}${match[2] ? ':' + Number(match[2]) : ''}`;
+        return `${protocol}//${hostname}${match[2] ? ':' + Number(match[2]) : ''}${match[3]}`;
       }
     }
   }
   throw new BadRequestException(
-    'Укажите домен или публичный адрес HTTP(S) без пути, логина и параметров',
+    'Укажите домен с необязательным портом и префиксом, например https://tv.example.ru/media',
   );
-}
-
-export function publicBase({
-  publicUrl,
-  port,
-}: Pick<HttpSettings, 'publicUrl' | 'port'>) {
-  if (!publicUrl) return '';
-  const url = new URL(publicUrl);
-  if (!/:\d+$/.test(publicUrl)) url.port = String(port);
-  return url.origin;
 }
 
 export function validateHttp(s: HttpSettings) {
@@ -137,7 +127,7 @@ export function validateHttp(s: HttpSettings) {
       s.host6 = new URL(`http://[${s.host6}]`).hostname.slice(1, -1);
     else delete s.host6;
   }
-  if (s.publicUrl !== undefined) s.publicUrl = publicOrigin(s.publicUrl);
+  if (s.publicUrl !== undefined) s.publicUrl = normalizePublicUrl(s.publicUrl);
   for (const flag of [s.enabled, s.access?.enabled, s.playlist?.enabled])
     if (typeof flag !== 'boolean') fail('переключатель');
   for (const [field, min, max] of [

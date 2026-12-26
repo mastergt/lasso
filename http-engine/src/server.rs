@@ -69,6 +69,7 @@ impl Channel {
 #[derive(Default)]
 pub struct State {
     settings: Settings,
+    prefix: String,
     networks: Vec<IpNet>,
     addresses: Vec<SocketAddr>,
     channels: BTreeMap<u64, Channel>,
@@ -85,19 +86,28 @@ impl State {
             && (!self.settings.access.enabled || self.networks.iter().any(|net| net.contains(&ip)))
     }
     pub fn configure(&mut self, s: Settings, addresses: Vec<SocketAddr>) -> io::Result<()> {
+        let mut prefix = String::new();
         if !s.public_url.is_empty() {
             let origin = s
                 .public_url
                 .strip_prefix("http://")
                 .or_else(|| s.public_url.strip_prefix("https://"))
                 .ok_or(io::ErrorKind::InvalidInput)?;
+            let (origin, path) = origin.split_at(origin.find('/').unwrap_or(origin.len()));
             if origin.is_empty()
+                || path.split('/').skip(1).any(|part| {
+                    matches!(part, "" | "." | "..")
+                        || !part
+                            .bytes()
+                            .all(|b| b.is_ascii_alphanumeric() || b"-._~".contains(&b))
+                })
                 || !origin
                     .bytes()
                     .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b':'))
             {
                 return Err(io::ErrorKind::InvalidInput.into());
             }
+            prefix = path.to_owned();
         }
         self.networks = s
             .access
@@ -129,6 +139,7 @@ impl State {
             });
         }
         self.addresses = addresses;
+        self.prefix = prefix;
         self.settings = s;
         Ok(())
     }
@@ -206,16 +217,10 @@ fn matches_local(addresses: &[SocketAddr], local: SocketAddr) -> bool {
     })
 }
 fn playlist_base(public: &str, local: SocketAddr) -> String {
-    let Some((scheme, authority)) = public.split_once("://") else {
-        return format!("http://{local}");
-    };
-    let (host, port) = authority
-        .rsplit_once(':')
-        .and_then(|(host, port)| port.parse::<u16>().ok().map(|p| (host, p)))
-        .unwrap_or((authority, local.port()));
-    match (scheme, port) {
-        ("http", 80) | ("https", 443) => format!("{scheme}://{host}"),
-        _ => format!("{scheme}://{host}:{port}"),
+    if public.is_empty() {
+        format!("http://{local}")
+    } else {
+        public.to_owned()
     }
 }
 fn route(
@@ -231,6 +236,9 @@ fn route(
     if method != "GET" {
         return Reply::Error("405 Method Not Allowed");
     }
+    let Some(path) = path.strip_prefix(&s.prefix) else {
+        return Reply::Error("404 Not Found");
+    };
     if s.settings.playlist.enabled && path == s.settings.playlist.path {
         let mut text = String::from("#EXTM3U\n");
         let base = playlist_base(&s.settings.public_url, local);
@@ -392,11 +400,13 @@ async fn stream(
 mod tests {
     use super::*;
     #[test]
-    fn public_port_overrides_listener() {
+    fn public_url_is_independent_of_listener() {
         let local = "[::1]:8080".parse().unwrap();
-        assert_eq!(playlist_base("http://tv.ru", local), "http://tv.ru:8080");
-        assert_eq!(playlist_base("http://tv.ru:80", local), "http://tv.ru");
-        assert_eq!(playlist_base("https://tv.ru:443", local), "https://tv.ru");
+        assert_eq!(playlist_base("http://tv.ru", local), "http://tv.ru");
+        assert_eq!(
+            playlist_base("https://tv.ru/a/media", local),
+            "https://tv.ru/a/media"
+        );
         assert_eq!(
             playlist_base("http://tv.ru:8888", local),
             "http://tv.ru:8888"

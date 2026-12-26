@@ -15,7 +15,6 @@ import {
   bindings,
   authority,
   listenConfig,
-  publicBase,
   sameBindings,
 } from './http-settings';
 import { HttpListeners } from './http-listeners';
@@ -205,7 +204,7 @@ export class HttpStreamer {
     const settings = this.running ? this.active : await this.saved();
     return {
       ...listenConfig(settings),
-      publicUrl: publicBase(settings),
+      publicUrl: settings.publicUrl,
       started: this.running,
     };
   }
@@ -290,11 +289,16 @@ export class HttpStreamer {
     const ip = req.socket.remoteAddress;
     if (!ip || !this.allowed(ip)) return fail(403);
     if (req.method !== 'GET') return fail(405);
-    const path = req.url.split('?')[0];
+    const target = req.url.split('?')[0];
+    const prefix = this.active.publicUrl
+      ? new URL(this.active.publicUrl).pathname.replace(/\/$/, '')
+      : '';
+    if (!target.startsWith(prefix)) return fail(404);
+    const path = target.slice(prefix.length);
     if (this.active.playlist.enabled && path === this.active.playlist.path) {
       let text = '#EXTM3U\n';
       const base =
-        publicBase(this.active) ||
+        this.active.publicUrl ||
         `http://${authority(req.socket.localAddress, this.active.port)}`;
       for (const ch of this.channels.values()) {
         text += `#EXTINF:-1,${ch.name.replace(/[\r\n]/g, ' ')}\n${base}${ch.path}\n`;
@@ -483,7 +487,7 @@ export class HttpStreamer {
           ? 'Rust'
           : 'Node.js',
       droppedBytes: this.rust?.dropped ?? this.coreDropped,
-      publicUrl: publicBase(this.active),
+      publicUrl: this.active.publicUrl,
       ...listenConfig(this.active),
       families: this.families,
       started: this.started,

@@ -71,12 +71,21 @@ async function run() {
     assert.equal(server.live(42).receiving, true);
     await server.change('save', {
       ...saved,
-      publicUrl: 'http.stream.example.ru',
+      publicUrl: 'http.stream.example.ru/tv/media/',
     });
+    assert.equal((await playlist()).status, 404);
+    assert.equal((await tune()).status, 404);
     assert.equal(
-      await (await playlist()).text(),
-      `#EXTM3U\n#EXTINF:-1,Новости\nhttp://http.stream.example.ru:${port}/live/local\n`,
+      (await fetch(base + '/tv/media/live/local?test=1')).status,
+      503,
     );
+    assert.equal(
+      await (await fetch(base + '/tv/media/playlist.m3u')).text(),
+      `#EXTM3U\n#EXTINF:-1,Новости\nhttp://http.stream.example.ru/tv/media/live/local\n`,
+    );
+    channel.write(packet);
+    assert.deepEqual(Buffer.from((await reader.read()).value), packet);
+    await server.change('save', { ...saved, publicUrl: '' });
     await assert.rejects(
       server.change('apply', { ...saved, port: await listen() }),
       /открыть/,
